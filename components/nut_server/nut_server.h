@@ -2,6 +2,7 @@
 
 #include "esphome/core/component.h"
 #include "esphome/core/log.h"
+#include <cstdint>
 #include <memory>
 #include <vector>
 #include <string>
@@ -33,6 +34,11 @@ static constexpr size_t MAX_RESPONSE_LENGTH = 2048;
 static constexpr uint8_t DEFAULT_MAX_CLIENTS = 4;
 static constexpr uint8_t MAX_LOGIN_ATTEMPTS = 3;
 static constexpr uint32_t CLIENT_TIMEOUT_MS = 60000;  // 60 seconds
+
+// Signed age tolerates a newer activity timestamp and millis() rollover.
+inline bool nut_client_timed_out(uint32_t now, uint32_t last_activity, uint32_t timeout_ms) {
+  return static_cast<int32_t>(now - last_activity) > static_cast<int32_t>(timeout_ms);
+}
 
 // NUT protocol version
 static constexpr const char* NUT_VERSION = "2.8.0";
