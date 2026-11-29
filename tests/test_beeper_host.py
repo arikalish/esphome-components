@@ -350,10 +350,14 @@ class BeeperHostTest(unittest.TestCase):
                 "-o", str(cls.build / ("switch" if enabled else "no-switch")),
             ]
             if enabled:
-                command.insert(1, "-DUSE_SWITCH")
-            result = subprocess.run(command, capture_output=True, text=True)
-            if result.returncode:
-                raise RuntimeError(result.stdout + result.stderr)
+                command[1:1] = ["-DUSE_SWITCH", "-DUSE_BUTTON"]
+            try:
+                result = subprocess.run(command, capture_output=True, text=True)
+                if result.returncode:
+                    raise RuntimeError(result.stdout + result.stderr)
+            except BaseException:
+                shutil.rmtree(cls.build)
+                raise
 
     def run_scenario(self, scenario, binary="switch"):
         result = subprocess.run(
