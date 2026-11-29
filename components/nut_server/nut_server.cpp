@@ -4,6 +4,7 @@
 #include "esphome/core/util.h"
 #include "esphome/core/hal.h"
 #include <algorithm>
+#include <cctype>
 #include <sstream>
 #include <iomanip>
 #include <cstring>
@@ -613,23 +614,25 @@ void NutServerComponent::handle_starttls(NutClient &client) {
 }
 
 void NutServerComponent::handle_username(NutClient &client, const std::string &args) {
-  if (args.empty()) {
+  auto parts = split_args(args);
+  if (parts.size() != 1) {
     send_error(client, "INVALID-ARGUMENT");
     return;
   }
   
-  client.temp_username = args;
-  ESP_LOGD(TAG, "Received username: %s", args.c_str());
+  client.temp_username = parts[0];
+  ESP_LOGD(TAG, "Received username: %s", client.temp_username.c_str());
   send_response(client, "OK\n");
 }
 
 void NutServerComponent::handle_password(NutClient &client, const std::string &args) {
-  if (args.empty()) {
+  auto parts = split_args(args);
+  if (parts.size() != 1) {
     send_error(client, "INVALID-ARGUMENT");
     return;
   }
   
-  client.temp_password = args;
+  client.temp_password = parts[0];
   ESP_LOGD(TAG, "Received password (authentication attempt)");
   
   // Attempt authentication with stored credentials
@@ -930,27 +933,57 @@ std::string NutServerComponent::format_nut_value(const std::string &value) {
 
 std::vector<std::string> NutServerComponent::split_args(const std::string &args) {
   std::vector<std::string> result;
-  std::istringstream iss(args);
   std::string token;
-  
-  while (iss >> token) {
-    // Handle quoted strings
-    if (token.front() == '"') {
-      std::string quoted = token.substr(1);
-      // An opening quote alone leaves quoted empty.
-      if (quoted.empty() || quoted.back() != '"') {
-        std::string rest;
-        std::getline(iss, rest, '"');
-        quoted += rest;
+  bool started = false;
+  bool quoted = false;
+  bool escaped = false;
+
+  for (char ch : args) {
+    if (ch == '\0' || ch == '\r' || ch == '\n') {
+      return {};
+    }
+    if (escaped) {
+      token += ch;
+      escaped = false;
+    } else if (ch == '\\') {
+      escaped = true;
+      started = true;
+    } else if (quoted) {
+      if (ch == '"') {
+        // A closing quote completes the argument, even without following whitespace.
+        result.push_back(token);
+        token.clear();
+        quoted = false;
+        started = false;
       } else {
-        quoted.pop_back();
+        token += ch;
       }
-      result.push_back(quoted);
+    } else if (ch == '#') {
+      break;
+    } else if (std::isspace(static_cast<unsigned char>(ch)) || ch == '=') {
+      if (started) {
+        result.push_back(token);
+        token.clear();
+        started = false;
+      }
+      if (ch == '=') {
+        result.emplace_back("=");
+      }
+    } else if (ch == '"' && !started) {
+      quoted = true;
+      started = true;
     } else {
-      result.push_back(token);
+      token += ch;
+      started = true;
     }
   }
-  
+
+  if (quoted || escaped) {
+    return {};
+  }
+  if (started) {
+    result.push_back(token);
+  }
   return result;
 }
 
