@@ -110,7 +110,9 @@ ups_hid:
 
 **Sensor Platform**: `battery_level`, `input_voltage`, `output_voltage`, `load_percent`, `runtime`, `frequency` + extended sensors
 
-**Binary Sensor Platform**: `online`, `on_battery`, `low_battery`, `charging`, `fault`, `overload`
+**Binary Sensor Platform**: `online`, `on_battery`, `low_battery`, `charging`, `fault`, `overload`, `replace_battery`
+
+`replace_battery` exposes the replacement flag reported by APC and generic protocols. It remains off when the UPS does not report that flag.
 
 A sensor shows *unknown* when the UPS stops reporting its value, for example `input_voltage` while running on battery. When the UPS is unplugged, sensors and binary sensors become *unknown*, `status` reads `Disconnected`, the other changing text sensors are cleared, and the model, manufacturer and firmware of the last UPS stay. They all update again once the UPS is detected.
 

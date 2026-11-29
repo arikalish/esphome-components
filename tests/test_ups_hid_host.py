@@ -39,6 +39,7 @@ class UpsPublishingTests(unittest.TestCase):
             for name in (
                 "is_online", "is_on_battery", "is_low_battery",
                 "is_charging", "has_fault", "is_overloaded",
+                "needs_battery_replacement",
             )
         ]
         implementations = "\n".join(function_body(source, name) for name in methods)
@@ -103,6 +104,7 @@ class UpsHidComponent {
   bool is_charging() const;
   bool has_fault() const;
   bool is_overloaded() const;
+  bool needs_battery_replacement() const;
   std::string get_protocol_name() const { return "Test"; }
 };
 """
@@ -190,6 +192,19 @@ assert(std::isnan(voltage.state));
 component.publish_unknown_states("Disconnected");
 assert(!online.known && status.state == "Disconnected");
 assert(model.state == "Test UPS" && beeper.state.empty());
+""")
+
+    def test_replacement_flag_is_published_and_clears_on_next_sample(self):
+        self.run_cpp(r"""
+UpsHidComponent component;
+binary_sensor::BinarySensor replace;
+component.binary_sensors_["replace_battery"] = &replace;
+component.ups_data_.battery.needs_replacement = true;
+component.update_sensors();
+assert(replace.state && component.needs_battery_replacement());
+component.ups_data_.reset();
+component.update_sensors();
+assert(!replace.state && !component.needs_battery_replacement());
 """)
 
 
