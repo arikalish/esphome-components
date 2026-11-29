@@ -107,6 +107,7 @@ public:
   void set_port(uint16_t port) { port_ = port; }
   void set_username(const std::string &username) { username_ = username; }
   void set_password(const std::string &password) { password_ = password; }
+  void set_allow_anonymous_read(bool allow) { allow_anonymous_read_ = allow; }
   void set_max_clients(uint8_t max_clients) { 
     max_clients_ = std::min(max_clients, static_cast<uint8_t>(10)); 
   }
@@ -150,6 +151,7 @@ protected:
   bool send_response(NutClient &client, const std::string &response);
   bool send_error(NutClient &client, const std::string &error);
   bool authenticate(const std::string &username, const std::string &password);
+  bool is_readonly_command(const std::string &cmd, const std::string &args) const;
   std::string get_ups_var(const std::string &var_name);
   std::string get_ups_description();
   std::string get_ups_name();  // Dynamic UPS name from component
@@ -182,6 +184,7 @@ private:
   // Authentication
   std::string username_{"nutuser"};
   std::string password_{"nutpass"};
+  bool allow_anonymous_read_{false};
   
   // UPS configuration
   std::string ups_name_{"ups"};

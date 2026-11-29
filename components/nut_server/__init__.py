@@ -16,6 +16,7 @@ MULTI_CONF = False
 CONF_UPS_HID_ID = "ups_hid_id"
 CONF_MAX_CLIENTS = "max_clients"
 CONF_UPS_NAME = "ups_name"
+CONF_ALLOW_ANONYMOUS_READ = "allow_anonymous_read"
 
 nut_server_ns = cg.esphome_ns.namespace("nut_server")
 NutServerComponent = nut_server_ns.class_("NutServerComponent", cg.Component)
@@ -31,6 +32,7 @@ CONFIG_SCHEMA = cv.Schema(
         cv.Optional(CONF_PORT, default=3493): cv.port,
         cv.Optional(CONF_USERNAME, default="nutuser"): cv.string,
         cv.Optional(CONF_PASSWORD, default=""): cv.string,
+        cv.Optional(CONF_ALLOW_ANONYMOUS_READ, default=False): cv.boolean,
         cv.Optional(CONF_MAX_CLIENTS, default=4): cv.int_range(min=1, max=10),
         cv.Optional(CONF_UPS_NAME): cv.string,
     }
@@ -65,6 +67,7 @@ async def to_code(config):
     cg.add(var.set_username(config[CONF_USERNAME]))
     if CONF_PASSWORD in config:
         cg.add(var.set_password(config[CONF_PASSWORD]))
+    cg.add(var.set_allow_anonymous_read(config[CONF_ALLOW_ANONYMOUS_READ]))
     
     # Set max clients
     cg.add(var.set_max_clients(config[CONF_MAX_CLIENTS]))
