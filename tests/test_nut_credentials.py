@@ -99,6 +99,28 @@ int main(int argc, char **argv) {
         assert(client.temp_username.empty() && client.temp_password.empty());
       }
     }
+  } else if (name == "invalid_comments") {
+    for (char forbidden : {'\r', '\n', '\0'}) {
+      for (const std::string verb : {"USERNAME ", "PASSWORD "}) {
+        client.reset();
+        client.socket_fd = 7;
+        client.state = ClientState::CONNECTED;
+        if (verb == "PASSWORD ") {
+          request(server, client, "USERNAME monuser");
+          assert(response == "OK\n");
+        }
+        std::string args = (verb == "USERNAME " ? "monuser" : "secret");
+        args += " # comment";
+        args += forbidden;
+        args += "tail";
+        request(server, client, verb + args);
+        assert(response == "ERR INVALID-ARGUMENT\n");
+        assert(server.split_args(args).empty());
+        assert(!client.is_authenticated() && client.login_attempts == 0);
+        assert(client.temp_password.empty());
+        assert(client.temp_username == (verb == "PASSWORD " ? "monuser" : ""));
+      }
+    }
   } else if (name == "syntax") {
     assert((server.split_args(R"(ups "battery charge")") ==
             std::vector<std::string>{"ups", "battery charge"}));
@@ -212,6 +234,9 @@ class Component {
 
     def test_missing_malformed_and_multiple_arguments_are_rejected(self):
         self.run_case("invalid")
+
+    def test_forbidden_bytes_in_comments_are_rejected_before_authentication(self):
+        self.run_case("invalid_comments")
 
     def test_nut_argument_boundaries_comments_and_empty_values(self):
         self.run_case("syntax")

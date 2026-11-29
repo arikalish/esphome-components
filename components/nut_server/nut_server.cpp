@@ -932,6 +932,11 @@ std::string NutServerComponent::format_nut_value(const std::string &value) {
 }
 
 std::vector<std::string> NutServerComponent::split_args(const std::string &args) {
+  if (std::any_of(args.begin(), args.end(), [](char ch) {
+        return ch == '\0' || ch == '\r' || ch == '\n';
+      })) {
+    return {};
+  }
   std::vector<std::string> result;
   std::string token;
   bool started = false;
@@ -939,9 +944,6 @@ std::vector<std::string> NutServerComponent::split_args(const std::string &args)
   bool escaped = false;
 
   for (char ch : args) {
-    if (ch == '\0' || ch == '\r' || ch == '\n') {
-      return {};
-    }
     if (escaped) {
       token += ch;
       escaped = false;
