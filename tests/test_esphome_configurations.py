@@ -15,7 +15,8 @@ class TestConfigurationValidation:
     @pytest.mark.parametrize("config", [
         "configs/testing/minimal_simulation.yaml",
         "configs/testing/basic_test_standalone.yaml", 
-        "configs/testing/simulation_test_standalone.yaml"
+        "configs/testing/simulation_test_standalone.yaml",
+        "configs/testing/nut_server_standalone.yaml"
     ])
     def test_config_validation(self, esphome_runner, workspace_root, config):
         """Test that configurations validate successfully"""
@@ -88,6 +89,7 @@ class TestConfigurationCompilation:
     @pytest.mark.slow
     @pytest.mark.parametrize("config", [
         "configs/testing/minimal_simulation.yaml",
+        "configs/testing/nut_server_standalone.yaml",
     ], ids=lambda x: Path(x).stem)
     def test_config_compilation_mandatory(self, esphome_runner, workspace_root, config):
         """MANDATORY: Test that configurations compile successfully"""

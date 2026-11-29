@@ -1,0 +1,52 @@
+esphome:
+  name: ups-nut-standalone
+
+esp32:
+  variant: esp32s3
+  framework:
+    type: esp-idf
+
+logger:
+  level: DEBUG
+
+wifi:
+  ssid: "TestNetwork"
+  password: "TestPassword"
+
+external_components:
+  - source:
+      type: local
+      path: ../../components
+    components: [ups_hid, nut_server]
+
+ups_hid:
+  id: ups_monitor
+  protocol: auto
+  update_interval: 10s
+  simulation_mode: true
+
+nut_server:
+  ups_hid_id: ups_monitor
+  ups_name: test_ups
+
+button:
+
+binary_sensor:
+
+sensor:
+  - platform: ups_hid
+    ups_hid_id: ups_monitor
+    name: "Battery Level"
+    type: battery_level
+
+text_sensor:
+  - platform: ups_hid
+    ups_hid_id: ups_monitor
+    name: "UPS Status"
+    type: status
+
+number:
+  - platform: ups_hid
+    ups_hid_id: ups_monitor
+    name: "Shutdown Delay"
+    delay_type: shutdown
