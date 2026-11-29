@@ -37,8 +37,8 @@ packages:
   # timers_grouped: !include ../timer_sensors_grouped.yaml
   # controls_grouped: !include ../ups_controls_grouped.yaml
   
-  # Delay configuration (Shutdown/Start/Reboot timers)
-  delay_config: !include ../delay_config.yaml
+  # No delay configuration: APC HID delay writes start real power-off countdowns.
+  # The timer sensor package above reads countdowns without writing them.
   
   # APC-specific optimizations
   apc_device: !include ../device_types/apc_backups_es.yaml

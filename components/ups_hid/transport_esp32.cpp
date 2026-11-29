@@ -307,6 +307,12 @@ uint16_t Esp32UsbTransport::get_device_release() const {
     return device_.device_release;
 }
 
+uint8_t Esp32UsbTransport::get_device_string_index(UsbDeviceString which) const {
+    std::lock_guard<std::mutex> lock(device_mutex_);
+    const uint8_t index = static_cast<uint8_t>(which);
+    return index < 3 ? device_.string_index[index] : 0;
+}
+
 uint16_t Esp32UsbTransport::report_descriptor_length_from_config() const {
     const usb_config_desc_t *config_desc;
     if (usb_host_get_active_config_descriptor(device_.dev_hdl, &config_desc) != ESP_OK) {
@@ -725,6 +731,9 @@ void Esp32UsbTransport::handle_new_device(uint8_t dev_addr) {
         device_.vendor_id = device_desc->idVendor;
         device_.product_id = device_desc->idProduct;
         device_.device_release = device_desc->bcdDevice;
+        device_.string_index[static_cast<uint8_t>(UsbDeviceString::MANUFACTURER)] = device_desc->iManufacturer;
+        device_.string_index[static_cast<uint8_t>(UsbDeviceString::PRODUCT)] = device_desc->iProduct;
+        device_.string_index[static_cast<uint8_t>(UsbDeviceString::SERIAL_NUMBER)] = device_desc->iSerialNumber;
         
         ESP_LOGI(ESP32_USB_TAG, "USB device opened: VID=0x%04X, PID=0x%04X, Speed=%d", 
                  device_.vendor_id, device_.product_id, dev_info.speed);
@@ -786,6 +795,7 @@ void Esp32UsbTransport::handle_device_gone(usb_device_handle_t dev_hdl) {
         device_.vendor_id = 0;
         device_.product_id = 0;
         device_.device_release = 0;
+        for (auto &index : device_.string_index) index = 0;
         // Endpoint discovery only sets addresses present on the new device.
         device_.ep_in = 0;
         device_.ep_out = 0;
