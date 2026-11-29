@@ -31,6 +31,10 @@ static const char *const TAG = "nut_server";
 static constexpr uint16_t DEFAULT_NUT_PORT = 3493;
 static constexpr size_t MAX_COMMAND_LENGTH = 256;
 static constexpr size_t MAX_RESPONSE_LENGTH = 2048;
+static constexpr size_t MAX_PENDING_RESPONSE_LENGTH = 4 * MAX_RESPONSE_LENGTH;
+static constexpr size_t CLIENT_RX_BUDGET = MAX_COMMAND_LENGTH;
+static constexpr size_t CLIENT_TX_BUDGET = MAX_RESPONSE_LENGTH;
+static constexpr size_t CLIENT_SEND_CALL_BUDGET = 8;
 static constexpr uint8_t DEFAULT_MAX_CLIENTS = 4;
 static constexpr uint8_t MAX_LOGIN_ATTEMPTS = 3;
 static constexpr uint32_t CLIENT_TIMEOUT_MS = 60000;  // 60 seconds
@@ -62,6 +66,10 @@ struct NutClient {
   std::string remote_ip;
   std::string temp_username;  // For USERNAME/PASSWORD flow
   std::string temp_password;  // For USERNAME/PASSWORD flow
+  std::string rx_buffer;
+  std::string tx_buffer;
+  size_t tx_offset{0};
+  bool close_after_write{false};
   
   bool is_authenticated() const { return state == ClientState::AUTHENTICATED; }
   bool is_active() const { return socket_fd >= 0 && state != ClientState::DISCONNECTED; }
@@ -75,6 +83,10 @@ struct NutClient {
     remote_ip.clear();
     temp_username.clear();
     temp_password.clear();
+    rx_buffer.clear();
+    tx_buffer.clear();
+    tx_offset = 0;
+    close_after_write = false;
   }
 };
 
@@ -106,6 +118,7 @@ protected:
   void stop_server();
   void accept_clients();
   void handle_client(NutClient &client);
+  void flush_response(NutClient &client, size_t &bytes_left, size_t &calls_left);
   void disconnect_client(NutClient &client);
   void cleanup_inactive_clients();
   
