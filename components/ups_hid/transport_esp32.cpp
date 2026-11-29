@@ -577,11 +577,12 @@ esp_err_t Esp32UsbTransport::find_endpoints() {
     
     // Parse endpoints correctly using ESP-IDF approach
     const usb_ep_desc_t *ep_desc = nullptr;
-    int ep_offset = offset;
     
     ESP_LOGD(ESP32_USB_TAG, "Interface has %d endpoints", intf_desc->bNumEndpoints);
     
     for (int i = 0; i < intf_desc->bNumEndpoints; i++) {
+        // Each index is parsed from the interface's original offset.
+        int ep_offset = offset;
         ep_desc = usb_parse_endpoint_descriptor_by_index(intf_desc, i, config_desc->wTotalLength, &ep_offset);
         if (ep_desc) {
             if (USB_EP_DESC_GET_EP_DIR(ep_desc)) {
