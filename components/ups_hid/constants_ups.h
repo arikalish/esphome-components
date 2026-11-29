@@ -8,6 +8,7 @@ namespace ups_hid {
 
 // ==================== Timing Constants ====================
 namespace timing {
+    static constexpr uint32_t HID_REPORT_DESCRIPTOR_TIMEOUT_MS = 3000;
     static constexpr uint32_t USB_INITIALIZATION_DELAY_MS = 100;
     static constexpr uint32_t REPORT_RETRY_DELAY_MS = 50;
     static constexpr uint32_t REPORT_DISCOVERY_DELAY_MS = 5;
@@ -28,6 +29,7 @@ namespace timing {
 
 // ==================== Protocol Limits ====================
 namespace limits {
+    static constexpr size_t MAX_HID_REPORT_DESCRIPTOR_SIZE = 8192;
     static constexpr uint32_t MAX_CONSECUTIVE_FAILURES = 5;
     static constexpr uint32_t MAX_PROTOCOL_DETECTION_ATTEMPTS = 3;
     static constexpr uint32_t MAX_DISCOVERY_ATTEMPTS = 3;
@@ -65,6 +67,7 @@ namespace defaults {
 
 // ==================== Status Strings ====================
 namespace status {
+    static constexpr const char* OFF = "Off";
     static constexpr const char* ONLINE = "Online";
     static constexpr const char* ON_BATTERY = "On Battery";
     static constexpr const char* UNKNOWN = "Unknown";
@@ -78,6 +81,8 @@ namespace status {
 
 // ==================== Battery Status Strings ====================
 namespace battery_status {
+    static constexpr const char* FLOATING = "Floating";
+    static constexpr const char* RESTING = "Resting";
     static constexpr const char* CHARGING = "Charging";
     static constexpr const char* DISCHARGING = "Discharging";
     static constexpr const char* FULLY_CHARGED = "Fully Charged";
@@ -239,6 +244,7 @@ namespace sensitivity {
 
 // ==================== Protocol Names ====================
 namespace protocol {
+    static constexpr const char* EATON_HID = "Eaton HID";
     static constexpr const char* APC_HID = "APC HID";
     static constexpr const char* CYBERPOWER = "CyberPower";
     static constexpr const char* GENERIC = "Generic";
@@ -247,6 +253,7 @@ namespace protocol {
 
 // ==================== USB/HID Constants ====================
 namespace usb {
+    static constexpr uint16_t VENDOR_ID_EATON = 0x0463;
     // Common vendor IDs
     static constexpr uint16_t VENDOR_ID_APC = 0x051D;
     static constexpr uint16_t VENDOR_ID_CYBERPOWER = 0x0764;

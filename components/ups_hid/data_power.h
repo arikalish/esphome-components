@@ -26,6 +26,10 @@ struct PowerData {
   
   // Power status information
   std::string status{};                // Power status text (Online, On Battery, etc.)
+  bool overload_reported{false};
+  bool overload{false};
+  bool on_battery_reported{false};
+  bool on_battery{false};
   
   // Power quality indicators
   bool input_voltage_valid() const {
@@ -47,6 +51,7 @@ struct PowerData {
   }
   
   bool is_overloaded() const {
+    if (overload_reported) return overload;
     return !std::isnan(load_percent) && load_percent > 95.0f;
   }
   

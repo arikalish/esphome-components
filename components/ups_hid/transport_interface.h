@@ -45,6 +45,12 @@ public:
     // Connection generation catches unplug/replug between polls; 0 if not tracked.
     virtual uint32_t get_connection_id() const { return 0; }
 
+    virtual esp_err_t get_hid_report_descriptor(uint8_t,
+                                               std::vector<uint8_t>&) {
+        return ESP_ERR_NOT_SUPPORTED;
+    }
+    virtual uint16_t get_device_release() const { return 0; }
+
     // Error information
     virtual std::string get_last_error() const = 0;
 };

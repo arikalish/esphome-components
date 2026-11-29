@@ -219,11 +219,13 @@ namespace esphome
                              const uint8_t* data, size_t data_len,
                              uint32_t timeout_ms = 1000);
       esp_err_t get_string_descriptor(uint8_t string_index, std::string& result);
-      
+      esp_err_t get_hid_report_descriptor(uint8_t descriptor_index, std::vector<uint8_t>& descriptor);
+
       // Transport information
       bool is_connected() const;
-      uint16_t get_vendor_id() const; 
+      uint16_t get_vendor_id() const;
       uint16_t get_product_id() const;
+      uint16_t get_device_release() const;
       
       // Legacy compatibility for protocols
       bool is_device_connected() const { return is_connected(); }

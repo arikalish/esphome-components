@@ -22,7 +22,13 @@ namespace ups_hid {
 namespace {
 
 bool ups_online(const UpsData &data) {
+  if (data.power.on_battery_reported) return !data.power.on_battery;
   return data.power.input_voltage_valid();
+}
+
+bool ups_on_battery(const UpsData &data) {
+  if (data.power.on_battery_reported) return data.power.on_battery;
+  return (data.power.is_valid() || data.battery.is_valid()) && !ups_online(data);
 }
 
 bool ups_charging(const UpsData &data) {
@@ -169,6 +175,13 @@ esp_err_t UpsHidComponent::get_string_descriptor(uint8_t string_index, std::stri
   return transport_->get_string_descriptor(string_index, result);
 }
 
+esp_err_t UpsHidComponent::get_hid_report_descriptor(uint8_t descriptor_index, std::vector<uint8_t>& descriptor) {
+  if (!transport_) {
+    return ESP_ERR_INVALID_STATE;
+  }
+  return transport_->get_hid_report_descriptor(descriptor_index, descriptor);
+}
+
 bool UpsHidComponent::is_connected() const {
   return transport_ && transport_->is_connected();
 }
@@ -179,6 +192,10 @@ uint16_t UpsHidComponent::get_vendor_id() const {
 
 uint16_t UpsHidComponent::get_product_id() const {
   return transport_ ? transport_->get_product_id() : defaults::AUTO_DETECT_PRODUCT_ID;
+}
+
+uint16_t UpsHidComponent::get_device_release() const {
+  return transport_ ? transport_->get_device_release() : 0;
 }
 
 // Core implementation methods
@@ -430,7 +447,7 @@ void UpsHidComponent::update_sensors() {
     if (type == binary_sensor_type::ONLINE) {
       state = ups_online(data);
     } else if (type == binary_sensor_type::ON_BATTERY) {
-      state = !ups_online(data);
+      state = ups_on_battery(data);
     } else if (type == binary_sensor_type::LOW_BATTERY) {
       state = data.battery.is_low();
     } else if (type == binary_sensor_type::CHARGING) {
@@ -771,8 +788,7 @@ bool UpsHidComponent::is_online() const {
 
 bool UpsHidComponent::is_on_battery() const {
   std::lock_guard<std::mutex> lock(data_mutex_);
-  // UPS is on battery when NOT online (opposite of online state)
-  return !ups_online(ups_data_);
+  return ups_on_battery(ups_data_);
 }
 
 bool UpsHidComponent::is_low_battery() const {
