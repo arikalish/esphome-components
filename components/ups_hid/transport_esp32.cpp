@@ -702,6 +702,8 @@ void Esp32UsbTransport::handle_new_device(uint8_t dev_addr) {
     
     std::lock_guard<std::mutex> lock(device_mutex_);
     
+    bool interface_claimed = false;
+
     // Check if we already have a device connected
     if (device_.dev_hdl != nullptr) {
         ESP_LOGW(ESP32_USB_TAG, "Device already connected - skipping new device at address %d", dev_addr);
@@ -747,6 +749,7 @@ void Esp32UsbTransport::handle_new_device(uint8_t dev_addr) {
             // Try to claim HID interface and find endpoints
             ret = claim_interface();
             if (ret == ESP_OK) {
+                interface_claimed = true;
                 ret = find_endpoints();
                 if (ret == ESP_OK) {
                     connected_ = true;
@@ -759,8 +762,19 @@ void Esp32UsbTransport::handle_new_device(uint8_t dev_addr) {
         }
     }
     
-    // Clean up on failure
-    usb_host_device_close(device_.client_hdl, device_.dev_hdl);
+    // A claimed interface must be released before the device can be closed.
+    if (interface_claimed) {
+        esp_err_t release_ret = usb_host_interface_release(device_.client_hdl, device_.dev_hdl,
+                                                          device_.interface_num);
+        if (release_ret != ESP_OK) {
+            ESP_LOGW(ESP32_USB_TAG, "Interface release during cleanup failed: %s",
+                     esp_err_to_name(release_ret));
+        }
+    }
+    esp_err_t close_ret = usb_host_device_close(device_.client_hdl, device_.dev_hdl);
+    if (close_ret != ESP_OK) {
+        ESP_LOGW(ESP32_USB_TAG, "Device close during cleanup failed: %s", esp_err_to_name(close_ret));
+    }
     device_.dev_hdl = nullptr;
 }
 
