@@ -337,7 +337,7 @@ class BeeperHostTest(unittest.TestCase):
         methods += "\n#endif\n"
         component_header = (COMPONENT / "ups_hid.h").read_text()
         if "publish_unknown_states" in component_header:
-            methods += "\nvoid UpsHidComponent::publish_unknown_states() {}\n"
+            methods += "\nvoid UpsHidComponent::publish_unknown_states(const char *) {}\n"
         nut = (ROOT / "components" / "nut_server" / "nut_server.cpp").read_text()
         harness = HARNESS.replace("// PRODUCTION_METHODS", methods).replace(
             "// NUT_METHOD", method(nut, "bool NutServerComponent::execute_command(")
