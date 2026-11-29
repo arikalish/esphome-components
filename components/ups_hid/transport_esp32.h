@@ -47,6 +47,9 @@ public:
                                   std::string& result) override;
     
     std::string get_last_error() const override;
+    esp_err_t get_hid_report_descriptor(uint8_t descriptor_index,
+                                       std::vector<uint8_t>& descriptor) override;
+    uint16_t get_device_release() const override;
 
 private:
     // USB device structure
@@ -59,6 +62,7 @@ private:
         uint8_t ep_out{0};
         uint16_t vendor_id{0};
         uint16_t product_id{0};
+        uint16_t device_release{0};
         uint16_t max_packet_size_in{0};
         uint16_t max_packet_size_out{0};
         usb_speed_t speed{USB_SPEED_LOW};
@@ -94,6 +98,7 @@ private:
     esp_err_t find_endpoints();
     
     void set_last_error(const std::string& error);
+    uint16_t report_descriptor_length_from_config() const;
     // data_len is the buffer capacity on entry and received length for IN transfers.
     esp_err_t submit_control_transfer(uint8_t bmRequestType, uint8_t bRequest,
                                     uint16_t wValue, uint16_t wIndex,

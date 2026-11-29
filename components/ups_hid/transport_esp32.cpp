@@ -1,4 +1,5 @@
 #include "transport_esp32.h"
+#include "constants_hid.h"
 #include "constants_ups.h"
 #include "esphome/core/log.h"
 #include "esphome/core/helpers.h"
@@ -234,6 +235,103 @@ esp_err_t Esp32UsbTransport::get_string_descriptor(uint8_t string_index,
 
     ESP_LOGI(ESP32_USB_TAG, "USB string descriptor %d: \"%s\"", string_index, result.c_str());
     return ESP_OK;
+}
+
+esp_err_t Esp32UsbTransport::get_hid_report_descriptor(uint8_t descriptor_index,
+                                                     std::vector<uint8_t>& descriptor) {
+    descriptor.clear();
+
+    if (!device_.dev_hdl) {
+        set_last_error("USB device not ready");
+        return ESP_ERR_INVALID_STATE;
+    }
+
+    const uint8_t bmRequestType = USB_BM_REQUEST_TYPE_DIR_IN |
+                                 USB_BM_REQUEST_TYPE_TYPE_STANDARD |
+                                 USB_BM_REQUEST_TYPE_RECIP_INTERFACE;
+
+    // Descriptor length, found the way NUT libusb1.c does it: prefer the HID descriptor
+    // embedded in the configuration descriptor (some Eaton units stall the direct
+    // request). That copy only describes descriptor 0, so alternates ask the device.
+    uint16_t length = descriptor_index == 0 ? report_descriptor_length_from_config() : 0;
+    if (length == 0) {
+        uint8_t hid_descriptor[HID_CLASS_DESCRIPTOR_LENGTH] = {0};
+        size_t received = sizeof(hid_descriptor);
+        esp_err_t ret = submit_control_transfer(bmRequestType, USB_B_REQUEST_GET_DESCRIPTOR,
+                                                (HID_DESCRIPTOR_TYPE_HID << 8) | descriptor_index,
+                                                device_.interface_num, hid_descriptor, &received,
+                                                timing::USB_CONTROL_TRANSFER_TIMEOUT_MS);
+        if (ret == ESP_OK && received >= HID_CLASS_DESCRIPTOR_LENGTH &&
+            hid_descriptor[1] == HID_DESCRIPTOR_TYPE_HID) {
+            length = hid_descriptor[7] | (hid_descriptor[8] << 8);
+        }
+    }
+
+    if (length == 0) {
+        set_last_error("No HID descriptor for report descriptor " + std::to_string(descriptor_index));
+        return ESP_ERR_NOT_FOUND;
+    }
+    if (length > limits::MAX_HID_REPORT_DESCRIPTOR_SIZE) {
+        ESP_LOGW(ESP32_USB_TAG, "Report descriptor %u is %u bytes, reading the first %zu",
+                 static_cast<unsigned>(descriptor_index), static_cast<unsigned>(length),
+                 limits::MAX_HID_REPORT_DESCRIPTOR_SIZE);
+        length = static_cast<uint16_t>(limits::MAX_HID_REPORT_DESCRIPTOR_SIZE);
+    }
+
+    descriptor.resize(length);
+    size_t received = length;
+    esp_err_t ret = submit_control_transfer(bmRequestType, USB_B_REQUEST_GET_DESCRIPTOR,
+                                            (HID_DESCRIPTOR_TYPE_REPORT << 8) | descriptor_index,
+                                            device_.interface_num, descriptor.data(), &received,
+                                            timing::HID_REPORT_DESCRIPTOR_TIMEOUT_MS);
+    if (ret != ESP_OK || received == 0) {
+        descriptor.clear();
+        set_last_error("Failed to read HID report descriptor " + std::to_string(descriptor_index));
+        return ret != ESP_OK ? ret : ESP_FAIL;
+    }
+
+    if (received < length) {
+        // Accepted like NUT does: parse what the device sent
+        ESP_LOGW(ESP32_USB_TAG, "Report descriptor %u shorter than announced (%zu of %u bytes)",
+                 static_cast<unsigned>(descriptor_index), received, static_cast<unsigned>(length));
+        descriptor.resize(received);
+    }
+
+    ESP_LOGD(ESP32_USB_TAG, "HID report descriptor %u: %zu bytes",
+             static_cast<unsigned>(descriptor_index), descriptor.size());
+    return ESP_OK;
+}
+
+uint16_t Esp32UsbTransport::get_device_release() const {
+    std::lock_guard<std::mutex> lock(device_mutex_);
+    return device_.device_release;
+}
+
+uint16_t Esp32UsbTransport::report_descriptor_length_from_config() const {
+    const usb_config_desc_t *config_desc;
+    if (usb_host_get_active_config_descriptor(device_.dev_hdl, &config_desc) != ESP_OK) {
+        return 0;
+    }
+
+    int offset = 0;
+    const usb_intf_desc_t *intf_desc = usb_parse_interface_descriptor(
+        config_desc, device_.interface_num, 0, &offset);
+    if (!intf_desc) {
+        return 0;
+    }
+
+    // The HID descriptor sits between the interface descriptor and its endpoints
+    const usb_standard_desc_t *desc = reinterpret_cast<const usb_standard_desc_t *>(intf_desc);
+    while ((desc = usb_parse_next_descriptor(desc, config_desc->wTotalLength, &offset)) != nullptr) {
+        if (desc->bDescriptorType == USB_B_DESCRIPTOR_TYPE_INTERFACE) {
+            break;
+        }
+        if (desc->bDescriptorType == HID_DESCRIPTOR_TYPE_HID && desc->bLength >= HID_CLASS_DESCRIPTOR_LENGTH) {
+            const uint8_t *raw = reinterpret_cast<const uint8_t *>(desc);
+            return raw[7] | (raw[8] << 8);
+        }
+    }
+    return 0;
 }
 
 std::string Esp32UsbTransport::get_last_error() const {
@@ -626,6 +724,7 @@ void Esp32UsbTransport::handle_new_device(uint8_t dev_addr) {
     if (ret == ESP_OK) {
         device_.vendor_id = device_desc->idVendor;
         device_.product_id = device_desc->idProduct;
+        device_.device_release = device_desc->bcdDevice;
         
         ESP_LOGI(ESP32_USB_TAG, "USB device opened: VID=0x%04X, PID=0x%04X, Speed=%d", 
                  device_.vendor_id, device_.product_id, dev_info.speed);
@@ -686,6 +785,7 @@ void Esp32UsbTransport::handle_device_gone(usb_device_handle_t dev_hdl) {
         device_.address = 0;
         device_.vendor_id = 0;
         device_.product_id = 0;
+        device_.device_release = 0;
         // Endpoint discovery only sets addresses present on the new device.
         device_.ep_in = 0;
         device_.ep_out = 0;
