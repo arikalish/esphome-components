@@ -30,7 +30,10 @@ class UpsPublishingTests(unittest.TestCase):
             function_body(source, f"bool {name}(")
             for name in ("ups_online", "ups_charging", "ups_fault")
         )
-        methods = ["void UpsHidComponent::update_sensors("]
+        methods = [
+            "void UpsHidComponent::update_sensors(",
+            "void UpsHidComponent::publish_unknown_states(",
+        ]
         methods += [
             f"bool UpsHidComponent::{name}("
             for name in (
@@ -66,6 +69,7 @@ namespace binary_sensor {
 struct BinarySensor {
   bool state = false;
   bool known = false;
+  void invalidate_state() { known = false; }
   std::function<void()> callback;
   void publish_state(bool value) {
     state = value; known = true;
@@ -76,7 +80,9 @@ struct BinarySensor {
 namespace text_sensor {
 struct TextSensor {
   std::string state;
-  void publish_state(const std::string &value) { state = value; }
+  bool known = false;
+  bool has_state() const { return known; }
+  void publish_state(const std::string &value) { state = value; known = true; }
 };
 }
 namespace ups_hid {
@@ -90,6 +96,7 @@ class UpsHidComponent {
   std::unordered_map<std::string, text_sensor::TextSensor *> text_sensors_;
   std::vector<void *> delay_numbers_;
   void update_sensors();
+  void publish_unknown_states(const char *);
   bool is_online() const;
   bool is_on_battery() const;
   bool is_low_battery() const;
@@ -158,6 +165,31 @@ bool called = false;
 online.callback = [&] { assert(component.is_online()); called = true; };
 component.update_sensors();
 assert(called);
+""")
+
+    def test_missing_measurement_and_disconnect_clear_live_states(self):
+        self.run_cpp(r"""
+UpsHidComponent component;
+sensor::Sensor voltage;
+binary_sensor::BinarySensor online;
+text_sensor::TextSensor model, status, beeper;
+component.sensors_["input_voltage"] = &voltage;
+component.binary_sensors_["online"] = &online;
+component.text_sensors_ = {
+  {"model", &model}, {"status", &status}, {"ups_beeper_status", &beeper}
+};
+component.ups_data_.power.input_voltage = 230;
+component.ups_data_.power.status = "Online";
+component.ups_data_.device.model = "Test UPS";
+component.ups_data_.config.beeper_status = "Enabled";
+component.update_sensors();
+assert(voltage.state == 230 && online.known && !beeper.state.empty());
+component.ups_data_.power.input_voltage = NAN;
+component.update_sensors();
+assert(std::isnan(voltage.state));
+component.publish_unknown_states("Disconnected");
+assert(!online.known && status.state == "Disconnected");
+assert(model.state == "Test UPS" && beeper.state.empty());
 """)
 
 
