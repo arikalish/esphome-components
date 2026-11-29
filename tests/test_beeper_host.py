@@ -335,6 +335,9 @@ class BeeperHostTest(unittest.TestCase):
         methods += "\n#ifdef USE_SWITCH\n"
         methods += method(source, "void UpsHidComponent::keep_beeper_setting()")
         methods += "\n#endif\n"
+        component_header = (COMPONENT / "ups_hid.h").read_text()
+        if "publish_unknown_states" in component_header:
+            methods += "\nvoid UpsHidComponent::publish_unknown_states() {}\n"
         nut = (ROOT / "components" / "nut_server" / "nut_server.cpp").read_text()
         harness = HARNESS.replace("// PRODUCTION_METHODS", methods).replace(
             "// NUT_METHOD", method(nut, "bool NutServerComponent::execute_command(")
@@ -351,13 +354,9 @@ class BeeperHostTest(unittest.TestCase):
             ]
             if enabled:
                 command[1:1] = ["-DUSE_SWITCH", "-DUSE_BUTTON"]
-            try:
-                result = subprocess.run(command, capture_output=True, text=True)
-                if result.returncode:
-                    raise RuntimeError(result.stdout + result.stderr)
-            except BaseException:
-                shutil.rmtree(cls.build)
-                raise
+            result = subprocess.run(command, capture_output=True, text=True)
+            if result.returncode:
+                raise RuntimeError(result.stdout + result.stderr)
 
     def run_scenario(self, scenario, binary="switch"):
         result = subprocess.run(
