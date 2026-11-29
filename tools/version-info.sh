@@ -6,7 +6,13 @@
 set -euo pipefail  # Exit on error, undefined vars, pipe failures
 
 # Configuration
-readonly VERSION_BASE="0.0.0"
+readonly VERSION_FILE="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)/VERSION"
+VERSION_BASE="$(cat "$VERSION_FILE")"
+if [[ ! "$VERSION_BASE" =~ ^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$ ]]; then
+    echo "Error: VERSION must contain a three-part release version" >&2
+    exit 1
+fi
+readonly VERSION_BASE
 readonly SCRIPT_NAME="$(basename "$0")"
 
 # Function to get git hash

@@ -60,6 +60,30 @@ Modular, maintainable ESPHome configuration system using packages. Build configu
 
 ## Development
 
+### Releases
+
+Merging a PR into `main` automatically increments the patch version in `VERSION`,
+pushes the version commit and `vX.Y.Z` tag atomically, and publishes a GitHub release
+with generated notes. The initial version is `0.0.0`; the first release is `v0.0.1`.
+Include `[skip release]` in the PR title or merge commit subject to skip a release.
+Merge-triggered runs are queued, and rerunning a failed workflow resumes the same
+PR's release instead of bumping again.
+
+The workflow uses only trusted `main` code, not a PR head. It needs permission to
+push to `main` and create tags/releases; branch or tag rules must allow the Actions
+bot to do so. Permission failures stop the workflow rather than bypassing rules.
+GitHub supplies the source archives; device-specific firmware is not built.
+
+Pin ESPHome external components to a published tag to avoid unplanned updates:
+
+```yaml
+external_components:
+  - source: github://arikalish/esphome-components@v0.0.1
+```
+
+Use a tag that exists in the repository's Releases page. `bash tools/version-info.sh`
+reports the version from `VERSION` followed by the current Git hash.
+
 ### Project Structure
 
 ```
