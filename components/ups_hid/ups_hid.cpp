@@ -10,6 +10,9 @@
 #include "protocol_cyberpower.h"
  
 #include "protocol_generic.h"
+#ifdef USE_SWITCH
+#include "control_switch.h"
+#endif
 #include "esphome/core/log.h"
 #include "esphome/core/application.h"
 #include <inttypes.h>
@@ -96,6 +99,9 @@ void UpsHidComponent::update() {
   // Normal data reading with active protocol
   if (read_ups_data()) {
     update_sensors();
+#ifdef USE_SWITCH
+    keep_beeper_setting();
+#endif
     consecutive_failures_ = 0;
     last_successful_read_ = millis();
     
@@ -285,6 +291,10 @@ void UpsHidComponent::reset_protocol() {
   active_protocol_.reset();
   consecutive_failures_ = 0;
   set_fast_polling_mode(false);
+#ifdef USE_SWITCH
+  beeper_write_failed_ = false;
+  beeper_write_pending_ = false;
+#endif
 
   std::lock_guard<std::mutex> lock(data_mutex_);
   ups_data_.device.detected_protocol = DeviceInfo::PROTOCOL_UNKNOWN;
@@ -612,21 +622,89 @@ bool UpsHidComponent::stop_ups_test() {
 }
 
 // Beeper control methods
-bool UpsHidComponent::beeper_enable() {
+bool UpsHidComponent::beeper_enable() { return set_beeper_enabled(true); }
+
+bool UpsHidComponent::beeper_disable() { return set_beeper_enabled(false); }
+
+bool UpsHidComponent::set_beeper_enabled(bool enabled) {
+#ifdef USE_SWITCH
+  if (beeper_switch_ != nullptr) {
+    beeper_switch_->set_wanted(enabled);
+    beeper_write_failed_ = false;
+    beeper_write_pending_ = false;
+    if (!is_connected() || !active_protocol_) {
+      ESP_LOGW(TAG, "Desired beeper setting saved, but no connected UPS protocol can apply it");
+      return false;
+    }
+  }
+#endif
   if (!active_protocol_) {
     ESP_LOGW(TAG, "No active protocol for beeper control");
     return false;
   }
-  return active_protocol_->beeper_enable();
+  const bool ok = enabled ? active_protocol_->beeper_enable() : active_protocol_->beeper_disable();
+#ifdef USE_SWITCH
+  if (beeper_switch_ != nullptr) {
+    beeper_write_failed_ = !ok;
+    beeper_write_pending_ = ok;
+    if (ok) {
+      ESP_LOGI(TAG, "Beeper command accepted; awaiting UPS readback to confirm the desired setting");
+    } else {
+      ESP_LOGW(TAG, "Beeper command failed; desired setting retained for retry after a valid poll");
+    }
+  }
+#endif
+  return ok;
 }
 
-bool UpsHidComponent::beeper_disable() {
-  if (!active_protocol_) {
-    ESP_LOGW(TAG, "No active protocol for beeper control");
-    return false;
+#ifdef USE_SWITCH
+void UpsHidComponent::keep_beeper_setting() {
+  if (beeper_switch_ == nullptr || !active_protocol_ || !is_connected()) {
+    return;
   }
-  return active_protocol_->beeper_disable();
+  ConfigData config;
+  {
+    std::lock_guard<std::mutex> lock(data_mutex_);
+    config = ups_data_.config;
+  }
+  // Existing protocols publish strings; CyberPower uses the action names for disable/mute.
+  if (!config.beeper_status.empty()) {
+    const std::string status = config.beeper_status == beeper::ACTION_DISABLE ? "disabled" :
+                               config.beeper_status == beeper::ACTION_MUTE ? "muted" : config.beeper_status;
+    config.parse_beeper_status(status);
+  }
+  const auto actual = config.beeper_state;
+  if (actual != ConfigData::BEEPER_ENABLED && actual != ConfigData::BEEPER_DISABLED) {
+    return;
+  }
+  const bool enabled = actual == ConfigData::BEEPER_ENABLED;
+  if (!beeper_switch_->has_wanted()) {
+    beeper_switch_->set_wanted(enabled);
+    return;
+  }
+  const bool wanted = beeper_switch_->state;
+  if (enabled == wanted) {
+    if (beeper_write_pending_) {
+      ESP_LOGD(TAG, "UPS readback confirms the desired beeper setting");
+    }
+    beeper_write_pending_ = false;
+    beeper_write_failed_ = false;
+    return;
+  }
+  if (beeper_write_pending_ && !beeper_write_failed_) {
+    ESP_LOGW(TAG, "UPS readback still differs from the desired beeper setting; retrying after valid polls");
+    beeper_write_failed_ = true;
+  }
+  const bool ok = wanted ? active_protocol_->beeper_enable() : active_protocol_->beeper_disable();
+  if (!ok && !beeper_write_failed_) {
+    ESP_LOGW(TAG, "Beeper command failed; retrying the desired setting after valid polls");
+  } else if (ok && !beeper_write_pending_) {
+    ESP_LOGI(TAG, "Beeper command accepted; awaiting UPS readback to confirm the desired setting");
+  }
+  beeper_write_pending_ = beeper_write_pending_ || ok;
+  beeper_write_failed_ = beeper_write_failed_ || !ok;
 }
+#endif  // USE_SWITCH
 
 bool UpsHidComponent::beeper_mute() {
   if (!active_protocol_) {

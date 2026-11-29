@@ -141,6 +141,10 @@ namespace esphome
       void register_text_sensor(text_sensor::TextSensor *sens, const std::string &type);
 #endif
       void register_delay_number(class UpsDelayNumber *number);
+#ifdef USE_SWITCH
+      void set_beeper_switch(class UpsBeeperSwitch *beeper_switch) { beeper_switch_ = beeper_switch; }
+      bool has_beeper_switch() const { return beeper_switch_ != nullptr; }
+#endif
       
       // Protocol access for button components
       UpsProtocolBase* get_active_protocol() const { return active_protocol_.get(); }
@@ -192,6 +196,11 @@ namespace esphome
       std::unordered_map<std::string, text_sensor::TextSensor *> text_sensors_;
 #endif
       std::vector<class UpsDelayNumber *> delay_numbers_;
+#ifdef USE_SWITCH
+      class UpsBeeperSwitch *beeper_switch_{nullptr};
+      bool beeper_write_failed_{false};
+      bool beeper_write_pending_{false};
+#endif
 
       // Core methods
       bool initialize_transport();
@@ -200,6 +209,10 @@ namespace esphome
       void publish_unknown_states(const char *status_text);
       bool read_ups_data();
       void update_sensors();
+      bool set_beeper_enabled(bool enabled);
+#ifdef USE_SWITCH
+      void keep_beeper_setting();
+#endif
       
       // Timer polling methods
       void check_and_update_timers();
