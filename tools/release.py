@@ -56,7 +56,10 @@ def prepare(root, pr, merge_commit):
             "+refs/heads/main:refs/remotes/origin/main")
         base = git(root, "rev-parse", "refs/remotes/origin/main")
         git(root, "merge-base", "--is-ancestor", merge_commit, base)
-        previous = git(root, "log", "--format=%H", f"--grep=^{marker}$", base).splitlines()
+        previous = git(
+            root, "log", "--first-parent", "--format=%H",
+            f"--grep=^{marker}$", f"{merge_commit}..{base}", "--",
+        ).splitlines()
         if len(previous) > 1:
             raise RuntimeError(f"Multiple release commits claim PR {pr}")
         if previous:

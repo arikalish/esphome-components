@@ -3,8 +3,10 @@
 import importlib.util
 import json
 from pathlib import Path
+import shlex
 import shutil
 import subprocess
+import sys
 import tempfile
 import unittest
 from unittest import mock
@@ -79,6 +81,53 @@ class ReleaseTests(unittest.TestCase):
         self.run_git(self.repo, "fetch", "origin", "main")
         self.assertFalse(release.enabled(self.repo, "Maintenance", commit))
         self.assertTrue(release.enabled(self.repo, "Fix UPS readings", self.merge))
+
+    def test_workflow_accepts_dash_prefixed_titles(self):
+        workflow = (ROOT / ".github" / "workflows" / "release.yml").read_text()
+        command = next(
+            line.strip().removeprefix("run: ")
+            for line in workflow.splitlines()
+            if "run: python tools/release.py check " in line
+        )
+        output = self.folder / "outputs"
+        for title, expected in (("--help", "true"), ("--docs [skip release]", "false")):
+            with self.subTest(title=title):
+                output.unlink(missing_ok=True)
+                values = {"$PR_TITLE": title, "$MERGE_COMMIT": self.merge,
+                          "$GITHUB_OUTPUT": str(output)}
+                args = shlex.split(command)
+                args[0] = sys.executable
+                args[1] = str(ROOT / "tools" / "release.py")
+                for index, arg in enumerate(args):
+                    for variable, value in values.items():
+                        arg = arg.replace(variable, value)
+                    args[index] = arg
+                result = subprocess.run(
+                    args, cwd=self.repo, capture_output=True, text=True
+                )
+                self.assertEqual(result.returncode, 0, result.stderr)
+                self.assertEqual(output.read_text().strip(), f"enabled={expected}")
+
+    def test_marker_in_triggering_pr_does_not_claim_a_release(self):
+        merge = self.advance_main(
+            "Merged PR with a marker\n\nESPHome-Components-Release-PR: 17"
+        )
+        self.assertEqual(release.prepare(self.repo, 17, merge), "v1.2.10")
+        self.assertEqual(release.prepare(self.repo, 17, merge), "v1.2.10")
+
+    def test_marker_in_later_pr_side_branch_does_not_claim_a_release(self):
+        self.run_git(self.seed, "switch", "-c", "feature")
+        (self.seed / "feature.txt").write_text("A later PR's change")
+        self.run_git(self.seed, "add", "feature.txt")
+        self.run_git(self.seed, "commit", "-m", "PR-authored commit",
+                     "-m", "ESPHome-Components-Release-PR: 17")
+        self.run_git(self.seed, "switch", "main")
+        self.run_git(self.seed, "merge", "--no-ff", "feature", "-m", "Merge later PR")
+        self.run_git(self.seed, "push", "origin", "main")
+        self.assertEqual(release.prepare(self.repo, 17, self.merge), "v1.2.10")
+        self.assertEqual(
+            self.run_git(self.remote, "show", "main:feature.txt"), "A later PR's change"
+        )
 
     def test_existing_tag_is_not_overwritten(self):
         self.run_git(self.repo, "tag", "v1.2.10")
