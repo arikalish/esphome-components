@@ -1,0 +1,52 @@
+# Local SDK compile fixture for the descriptor-driven UPS protocols.
+esphome:
+  name: ups-hid-descriptor-test
+
+esp32:
+  variant: esp32s3
+  framework:
+    type: esp-idf
+
+logger:
+
+external_components:
+  - source:
+      type: local
+      path: ../../components
+    components: [ups_hid]
+
+ups_hid:
+  id: ups_monitor
+  protocol: apc
+  simulation_mode: true
+
+sensor:
+  - platform: ups_hid
+    ups_hid_id: ups_monitor
+    name: Battery Runtime
+    type: runtime
+
+binary_sensor:
+  - platform: ups_hid
+    ups_hid_id: ups_monitor
+    name: Replace Battery
+    type: replace_battery
+
+text_sensor:
+  - platform: ups_hid
+    ups_hid_id: ups_monitor
+    name: UPS Status
+    type: status
+
+button:
+  - platform: ups_hid
+    ups_hid_id: ups_monitor
+    name: Disable Beeper
+    beeper_action: disable
+
+# Compiles the existing number platform; APC intentionally rejects these writes.
+number:
+  - platform: ups_hid
+    ups_hid_id: ups_monitor
+    name: Unsupported Shutdown Delay
+    delay_type: shutdown

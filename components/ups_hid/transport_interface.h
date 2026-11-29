@@ -8,6 +8,8 @@
 namespace esphome {
 namespace ups_hid {
 
+enum class UsbDeviceString : uint8_t { MANUFACTURER, PRODUCT, SERIAL_NUMBER };
+
 /**
  * Abstract USB Transport Interface
  * 
@@ -50,6 +52,7 @@ public:
         return ESP_ERR_NOT_SUPPORTED;
     }
     virtual uint16_t get_device_release() const { return 0; }
+    virtual uint8_t get_device_string_index(UsbDeviceString) const { return 0; }
 
     // Error information
     virtual std::string get_last_error() const = 0;

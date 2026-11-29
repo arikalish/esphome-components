@@ -109,12 +109,13 @@ DATA_POINT_FIXTURE = r"""
 class FeatureTransport : public FakeTransport {
  public:
   uint8_t state = 0xa9;
-  bool short_report = false, wrong_id = false, read_only = false;
+  bool short_report = false, wrong_id = false, read_only = false, malformed = false;
   int writes = 0;
   esp_err_t get_hid_report_descriptor(uint8_t, std::vector<uint8_t> &out) override {
     out = {0x05,0x84,0x09,4,0xa1,1,0x85,8,0x15,0,0x25,2,
            0x75,3,0x95,1,0x09,0x59,0xb1,2,0x25,31,0x75,5,0x09,0x35,0xb1,2,0xc0};
     if (read_only) { out[18] = 0x81; out[26] = 0x81; }
+    if (malformed) { out.push_back(0x27); out.push_back(1); }
     return ESP_OK;
   }
   esp_err_t hid_get_report(uint8_t, uint8_t id, uint8_t *out, size_t *length, uint32_t) override {
@@ -126,6 +127,53 @@ class FeatureTransport : public FakeTransport {
   esp_err_t hid_set_report(uint8_t type, uint8_t id, const uint8_t *out, size_t length, uint32_t) override {
     assert(type == HID_REPORT_TYPE_FEATURE && id == 8 && length == 2 && out[0] == 8);
     writes++; state = out[1]; return ESP_OK;
+  }
+};
+"""
+
+APC_FIXTURE = r"""
+#include "protocol_apc.h"
+#include "transport_simulation.h"
+class ApcTransport : public FakeTransport {
+ public:
+  uint16_t get_vendor_id() const override { return 0x051d; }
+  uint16_t get_product_id() const override { return 2; }
+  uint8_t get_device_string_index(UsbDeviceString which) const override {
+    return 7 + static_cast<uint8_t>(which);
+  }
+  esp_err_t get_string_descriptor(uint8_t index, std::string &out) override {
+    if (index == 7) out = " APC ";
+    else if (index == 8) out = "Test UPS FW:123 USB FW:abc";
+    else if (index == 9) out = "serial";
+    else return ESP_FAIL;
+    return ESP_OK;
+  }
+  esp_err_t get_hid_report_descriptor(uint8_t index, std::vector<uint8_t> &out) override {
+    FakeTransport::get_hid_report_descriptor(index,out);
+    out.pop_back();
+    const uint8_t extra[] = {
+      0x05,0x84,0x09,0x12,0xa1,1,
+      0x85,0x26,0x15,0,0x27,0xff,0xff,0,0,0x75,16,0x95,1,
+      0x67,0x21,0xd1,0xf0,0,0x55,5,0x09,0x30,0xb1,2,
+      0x85,0x0c,0x67,0x01,0x10,0,0,0x55,0,0x05,0x85,0x09,0x68,0xb1,2,0xc0,
+      0x05,0x84,0x09,0x1a,0xa1,1,0x67,0x21,0xd1,0xf0,0,0x55,7,
+      0x85,0x30,0x25,127,0x75,8,0x09,0x40,0xb1,2,
+      0x85,0x31,0x75,16,0x09,0x30,0xb1,2,
+      0x85,0x33,0x26,0xff,0,0x75,8,0x09,0x54,0xb1,2,0xc0,0xc0
+    };
+    out.insert(out.end(),std::begin(extra),std::end(extra));
+    return ESP_OK;
+  }
+  esp_err_t hid_get_report(uint8_t type, uint8_t id, uint8_t *out, size_t *length, uint32_t timeout) override {
+    if (id == 0x30 || id == 0x31 || id == 0x33 || id == 0x26 || id == 0x0c) {
+      const size_t needed = id == 0x30 || id == 0x33 ? 2 : 3;
+      if (*length < needed) return ESP_FAIL;
+      const unsigned value = id == 0x26 ? 2720 : id == 0x0c ? 3600 : id == 0x33 ? 250 : 230;
+      out[0] = id; out[1] = value & 255;
+      if (needed == 3) out[2] = value >> 8;
+      *length = needed; return ESP_OK;
+    }
+    return FakeTransport::hid_get_report(type,id,out,length,timeout);
   }
 };
 """
@@ -143,6 +191,7 @@ class DescriptorProtocolTests(unittest.TestCase):
                 ("esp_err_t", "get_hid_report_descriptor"),
                 ("bool", "is_connected"), ("uint16_t", "get_vendor_id"),
                 ("uint16_t", "get_product_id"), ("uint16_t", "get_device_release"),
+                ("uint8_t", "get_device_string_index"),
             )
         )
         program = PREAMBLE + extra_includes
@@ -210,6 +259,7 @@ const HidPathDefinition paths[] = {
 };
 HidDataPoints points(&component,"test",paths,2,2);
 assert(points.load(0) == ESP_OK);
+assert(points.can_write(0) && points.can_write(1));
 int64_t value;
 assert(points.read_raw(0,value) && value == 1);
 assert(points.read_raw(1,value) && value == 21 && fake->reads == 1);
@@ -228,7 +278,92 @@ assert(!points.write_value(0,1,"wrong ID") && fake->writes == 1);
 fake->wrong_id = false; fake->read_only = true;
 assert(points.load(0) == ESP_OK);
 assert(!points.write_value(0,1,"read only") && fake->writes == 1);
+assert(!points.can_write(0));
+fake->read_only = false; fake->malformed = true;
+assert(points.load(0) == ESP_OK);
+assert(points.read_raw(0,value) && value == 2);
+assert(!points.can_write(0));
+assert(!points.write_value(0,1,"incomplete descriptor") && fake->writes == 1);
 """, extra_includes=DATA_POINT_FIXTURE)
+
+    @unittest.skipUnless("HidDataPoints" in (COMPONENT / "protocol_apc.h").read_text(),
+                         "descriptor APC protocol required")
+    def test_apc_voltage_quirk_device_strings_flags_and_missing_controls(self):
+        self.run_protocol(r"""
+HostComponent component;
+auto transport = std::make_unique<ApcTransport>();
+auto *fake = transport.get();
+component.install(std::move(transport));
+ApcHidProtocol protocol(&component);
+assert(protocol.detect() && protocol.initialize());
+UpsData data;
+assert(protocol.read_data(data));
+assert(data.device.manufacturer == "APC" && data.device.model == "Test UPS");
+assert(data.device.serial_number == "serial" && data.device.firmware_version == "123");
+assert(data.device.firmware_aux == "abc");
+assert(data.power.input_voltage == 230 && data.power.input_voltage_nominal == 230);
+assert(std::abs(data.battery.voltage - 27.2f) < 0.01f);
+assert(data.battery.runtime_minutes == 60);
+assert(data.power.on_battery_reported && data.power.on_battery);
+assert(data.battery.needs_replacement && data.power.overload);
+assert(std::isnan(data.power.output_voltage) && std::isnan(data.power.frequency));
+assert(!data.device.capabilities.supports_ups_test);
+assert(!data.device.capabilities.supports_beeper_control);
+assert(!protocol.start_ups_test() && !protocol.beeper_enable() && !protocol.beeper_test());
+assert(!protocol.set_shutdown_delay(30) && !protocol.set_start_delay(30));
+fake->fail_status = true;
+assert(protocol.read_data(data));
+assert(!data.power.on_battery_reported && !data.power.overload_reported);
+assert(!data.battery.needs_replacement && data.power.status == "Unknown");
+""", extra_sources=("protocol_apc.cpp", "transport_simulation.cpp"), extra_includes=APC_FIXTURE)
+
+    @unittest.skipUnless("HidDataPoints" in (COMPONENT / "protocol_apc.h").read_text(),
+                         "descriptor APC protocol required")
+    def test_simulation_descriptor_protocol_units_controls_and_transport_bounds(self):
+        self.run_protocol(r"""
+HostComponent component;
+auto transport = std::make_unique<SimulatedTransport>();
+auto *sim = transport.get();
+assert(sim->initialize() == ESP_OK);
+component.install(std::move(transport));
+ApcHidProtocol protocol(&component);
+assert(protocol.detect() && protocol.initialize());
+UpsData data;
+assert(protocol.read_data(data));
+assert(data.battery.level >= 85 && data.battery.level <= 86);
+assert(data.battery.runtime_minutes >= 51 && data.battery.runtime_minutes <= 52);
+assert(std::abs(data.battery.voltage - 27.2f) < 0.01f);
+assert(data.battery.voltage_nominal == 24);
+assert(data.battery.runtime_low == 2);
+assert(data.device.model == "Back-UPS ES 700" && data.device.firmware_version == "866.L4.I");
+std::string legacy;
+assert(sim->get_string_descriptor(4,legacy) == ESP_OK && legacy == "866.L4.I");
+assert(data.battery.type == "PbAc");
+assert(data.power.on_battery_reported && !data.power.on_battery);
+assert(std::isnan(data.power.output_voltage) && std::isnan(data.power.frequency));
+assert(data.device.capabilities.supports_beeper_control && data.device.capabilities.supports_ups_test);
+assert(protocol.beeper_disable() && protocol.read_data(data));
+assert(data.config.beeper_status == "disabled");
+assert(protocol.beeper_enable() && protocol.read_data(data));
+assert(data.config.beeper_status == "enabled");
+assert(protocol.start_battery_test_quick() && protocol.read_data(data));
+assert(data.test.ups_test_result == test::RESULT_IN_PROGRESS);
+assert(protocol.stop_battery_test() && protocol.read_data(data));
+assert(data.test.ups_test_result == test::RESULT_ABORTED);
+assert(protocol.start_ups_test() && protocol.stop_ups_test());
+assert(!protocol.beeper_test() && !protocol.set_shutdown_delay(30));
+uint8_t report[] = {0xff,0};
+size_t length = sizeof(report);
+assert(sim->hid_get_report(HID_REPORT_TYPE_FEATURE,0xff,report,&length) != ESP_OK);
+assert(sim->hid_set_report(HID_REPORT_TYPE_FEATURE,0xff,report,sizeof(report)) != ESP_OK);
+assert(sim->hid_get_report(HID_REPORT_TYPE_INPUT,0x0c,report,&length) == ESP_ERR_NOT_SUPPORTED);
+assert(sim->hid_get_report(HID_REPORT_TYPE_FEATURE,0x0c,report,nullptr) == ESP_ERR_INVALID_ARG);
+length = 1;
+assert(sim->hid_get_report(HID_REPORT_TYPE_FEATURE,0x0c,report,&length) == ESP_OK && length == 1);
+assert(sim->hid_set_report(HID_REPORT_TYPE_FEATURE,0x0c,report,1) != ESP_OK);
+report[0] = 0x18; report[1] = 4;
+assert(sim->hid_set_report(HID_REPORT_TYPE_FEATURE,0x18,report,2) == ESP_ERR_INVALID_ARG);
+""", extra_sources=("protocol_apc.cpp", "transport_simulation.cpp"), extra_includes=APC_FIXTURE)
 
 
 if __name__ == "__main__":

@@ -35,6 +35,7 @@ HidDataPoints::HidDataPoints(UpsHidComponent *parent, const char *tag, const Hid
 
 esp_err_t HidDataPoints::load(uint8_t descriptor_index) {
   loaded_ = false;
+  descriptor_complete_ = false;
   std::fill(ranks_.begin(), ranks_.end(), NO_FIELD);
   report_cache_.clear();
   if (path_count_ >= NO_FIELD || (path_count_ != 0 && !paths_)) return ESP_ERR_INVALID_ARG;
@@ -61,6 +62,7 @@ esp_err_t HidDataPoints::load(uint8_t descriptor_index) {
              field.bit_offset, field.bit_size);
     map_field(field);
   });
+  descriptor_complete_ = complete;
   if (!complete) {
     ESP_LOGW(tag_, "Report descriptor is malformed or truncated, using the %zu fields before the error",
              field_count);
@@ -163,7 +165,21 @@ bool HidDataPoints::read_string(uint8_t item, std::string &value) {
   return true;
 }
 
+bool HidDataPoints::can_write(uint8_t item) const {
+  if (!descriptor_complete_ || !has(item)) return false;
+  const HidField &field = fields_[item];
+  const size_t length = descriptor_.report_size(field.report_id, field.report_type);
+  const size_t needed = (static_cast<size_t>(field.bit_offset) + field.bit_size + 7) / 8 +
+      (field.report_id != 0 ? 1 : 0);
+  return field.report_type == HID_REPORT_TYPE_FEATURE && field.bit_size > 0 &&
+      field.bit_size <= 32 && length > 0 && length <= limits::MAX_HID_REPORT_SIZE && needed <= length;
+}
+
 bool HidDataPoints::write_value(uint8_t item, float value, const char *action) {
+  if (!descriptor_complete_) {
+    ESP_LOGW(tag_, "%s: incomplete descriptor is read-only", action);
+    return false;
+  }
   if (!has(item)) {
     ESP_LOGW(tag_, "%s: not supported by this UPS", action);
     return false;

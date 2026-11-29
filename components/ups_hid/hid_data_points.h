@@ -43,6 +43,7 @@ class HidDataPoints {
   bool loaded() const { return loaded_; }
 
   bool has(uint8_t item) const { return item < ranks_.size() && ranks_[item] != NO_FIELD; }
+  bool can_write(uint8_t item) const;
   // Writable, so a protocol can correct a wrongly declared field (as NUT's fix_report_desc does)
   HidField &field(uint8_t item) { return fields_[item]; }
   const HidField &field(uint8_t item) const { return fields_[item]; }
@@ -79,6 +80,7 @@ class HidDataPoints {
   std::vector<uint8_t> ranks_;  // index of the matched path definition, NO_FIELD if absent
   std::vector<CachedReport> report_cache_;
   bool loaded_{false};
+  bool descriptor_complete_{false};
 
   void map_field(const HidField &field);
 };

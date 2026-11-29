@@ -104,7 +104,8 @@ Real-time countdown timer monitoring (5 sensors + analysis):
 UPS delay configuration package (3 number entities + automation scripts):
 
 **Delay Configuration**: `shutdown`, `start`, `reboot` delays (0-600 seconds)
-**Protocol Support**: CyberPower (full), Generic HID (multi-vendor), APC (INPUT-ONLY fallback)
+**Protocol Support**: CyberPower (full), Generic HID (multi-vendor). APC/Eaton delay writes
+are unsupported: they start real power-off countdowns rather than store settings.
 **Scripts**: Default delay application and configuration reading
 **Home Assistant**: Number entities with proper device classes and validation
 
@@ -156,7 +157,7 @@ ESPHome Web Server v3 entity organization (10 logical groups):
 APC Back-UPS ES series optimizations:
 - Slower update intervals (15s - APC devices need more time)
 - APC-specific power calculations (405W nominal for ES 700)
-- Enhanced protocol debugging (`ups_hid.apc: DEBUG`)
+- Enhanced protocol debugging (`ups_hid.apc_hid: DEBUG` lists descriptor-mapped values)
 - Fixed device-specific script references
 
 #### `device_types/cyberpower_cp1500.yaml`

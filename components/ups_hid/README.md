@@ -1,16 +1,21 @@
 # UPS HID Component for ESPHome
 
-A ESPHome component for monitoring UPS devices via USB connection on ESP32-S3. Direct USB HID communication with support for APC, CyberPower, and generic HID UPS devices.
+A ESPHome component for monitoring UPS devices via USB connection on ESP32-S3. Direct USB HID communication with support for APC, CyberPower, Eaton, and generic HID UPS devices.
+
+> **APC/Eaton safety change:** delay-setting writes and beeper tests are unsupported.
+> Writing a HID shutdown delay starts a real power-off countdown, not a stored setting.
+> Existing delay number entities therefore cannot change APC/Eaton delays; remove the
+> delay configuration package for these protocols. Read-only timer sensors remain available.
 
 ## Features
 
 - 🔋 **Real-time UPS monitoring**: Battery level, voltages, load, runtime, status
 - 🧪 **UPS self-test control**: Battery tests (quick/deep), panel tests, with real-time result monitoring
-- 🔊 **Beeper control**: Enable/disable/mute/test UPS audible alarms via HID write operations
-- ⏱️ **Delay configuration**: Configure UPS shutdown, start, and reboot delays via USB HID
+- 🔊 **Beeper control**: Enable/disable/mute when reported by the UPS; test is protocol-dependent
+- ⏱️ **Delay configuration**: CyberPower/generic only; APC/Eaton countdowns are read-only
 - 🌈 **Visual status indicator**: RGB LED with customizable status colors
 - 🏠 **Home Assistant integration**: Automatic entity discovery via ESPHome API
-- 🔌 **Multi-protocol support**: APC HID, CyberPower HID, Generic HID
+- 🔌 **Multi-protocol support**: APC HID, CyberPower HID, Eaton HID, Generic HID
 - 🎯 **Auto-detection**: Intelligent protocol detection based on USB vendor IDs
 - 🔧 **Robust USB handling**: ESP-IDF v5.4 compatible with 3-tier reconnection recovery
 - 🧪 **Simulation mode**: Test integration without physical UPS device
@@ -66,7 +71,7 @@ UPS USB Port (Type-B)  ←→  USB Cable  ←→  ESP32-S3 USB OTG Port
 
 | Vendor | Models | Protocol | Vendor ID | Beeper Control |
 |--------|--------|----------|-----------|----------------|
-| **APC** | Back-UPS ES Series, Smart-UPS | APC HID | 0x051D | ✅ Confirmed |
+| **APC** | Back-UPS, Back-UPS Pro, Smart-UPS (USB HID) | APC HID | 0x051D | 🔧 Model dependent |
 | **CyberPower** | CP1500EPFCLCD, CP1000PFCLCD | CyberPower HID | 0x0764 | ✅ Confirmed |
 | **Eaton/MGE** | Ellipse, 3S, 5E, 5S, 5SC, 5P/5PX, 9E/9SX/9PX | Eaton HID | 0x0463 | 🔧 Model dependent |
 | **Tripp Lite** | SMART1500LCDT, UPS series | Generic HID | 0x09AE | ⚠️ Limited |
@@ -85,7 +90,7 @@ UPS USB Port (Type-B)  ←→  USB Cable  ←→  ESP32-S3 USB OTG Port
 
 | Protocol | Communication | Auto-Detection | Read Features | Write Features |
 |----------|---------------|----------------|---------------|----------------|
-| **APC HID** | USB HID reports | ✅ | Battery, voltage, status | ✅ Beeper control |
+| **APC HID** | HID-PDC, paths from report descriptor | ✅ | Battery, voltages, status, ratings, dates, timers | ✅ Beeper, battery and panel test |
 | **CyberPower HID** | Vendor-specific HID | ✅ | Extended sensors, config | ✅ Beeper control |
 | **Eaton HID** | HID-PDC, paths from report descriptor | ✅ | Battery, voltages, status, ratings, timers | ✅ Beeper, battery test |
 | **Generic HID** | Standard HID-PDC | ✅ | Basic monitoring | ⚠️ Limited writes |
@@ -118,9 +123,15 @@ ups_hid:
 
 **Binary Sensor Platform**: `online`, `on_battery`, `low_battery`, `charging`, `fault`, `overload`, `replace_battery`
 
-`replace_battery` exposes the replacement flag reported by APC and generic protocols. It remains off when the UPS does not report that flag.
+`overload` prefers the UPS's flag with APC and Eaton; other protocols retain the >95% load fallback.
+`replace_battery` exposes the replacement flag reported by APC, Eaton and generic protocols.
+It remains off when the UPS does not report that flag.
 
-A sensor shows *unknown* when the UPS stops reporting its value, for example `input_voltage` while running on battery. When the UPS is unplugged, sensors and binary sensors become *unknown*, `status` reads `Disconnected`, the other changing text sensors are cleared, and the model, manufacturer and firmware of the last UPS stay. They all update again once the UPS is detected.
+A sensor shows *unknown* when the UPS stops reporting its value. APC/Eaton online and
+on-battery use the UPS's flags; their input voltage remains the measured value, including
+small outage voltages and brownouts. When the UPS is unplugged, sensors and binary sensors
+become *unknown*, `status` reads `Disconnected`, changing text sensors are cleared, and the
+last model, manufacturer and firmware stay. They update again after detection.
 
 **Text Sensor Platform**: `manufacturer`, `model`, `status`, `protocol`, `serial_number`, `firmware_version`
 
@@ -154,9 +165,9 @@ ups_hid:
   - Unknown devices: Falls back to Generic HID Protocol
 
 - **`apc`**: Force APC HID Protocol
-  - Use for APC devices: Back-UPS ES, Smart-UPS series
-  - Comprehensive sensor support with 20+ HID reports
-  - Battery and beeper testing (device-dependent)
+  - Use for APC USB HID devices: Back-UPS, Back-UPS Pro, Smart-UPS
+  - Finds values through the UPS's HID report descriptor, adapting to each model
+  - Battery and panel tests only when the descriptor exposes the controls
 
 - **`cyberpower`**: Force CyberPower HID Protocol
   - Use for CyberPower CP series devices
@@ -178,6 +189,35 @@ ups_hid:
 - Troubleshooting protocol detection issues
 - Using non-standard USB vendor/product IDs
 - Forcing generic protocol for maximum compatibility
+
+### APC UPS Notes
+
+APC uses the shared HID parser/data-point layer with NUT's `apc-hid` usage paths.
+
+- **Device strings:** manufacturer, product and serial are read using the USB device
+  descriptor's string indices. Product strings are split into model, firmware and USB
+  firmware: `Back-UPS ES 700G FW:871.O2 .I USB FW:O2` produces model `Back-UPS ES 700G`,
+  firmware `871.O2 .I` and auxiliary firmware `O2`.
+- **No fabricated measurements:** missing output voltage/frequency remain unknown.
+  HID runtime/remaining-time values are converted from seconds to the existing minute
+  sensor units; battery voltage respects the descriptor scaling (including 24 V models).
+- **Online/on-battery and overload:** authoritative reported flags take precedence.
+  Replacement and status flags are cleared each reading and on reconnect.
+- **Controls:** beeper enable/disable/mute, battery tests and panel tests require a
+  supported Feature field and successful read-modify-write. Missing/read-only controls
+  fail explicitly. Incomplete descriptors are read-only to avoid overwriting unparsed
+  neighboring fields. Beeper test and delay-setting writes are intentionally unsupported.
+- **Countdowns:** `ups_timer_*` sensors read real countdowns; they are not stored delays.
+- **APC product ID 0x0002 quirk:** the NUT fix widens misdeclared input/nominal voltage
+  ranges when reports 0x30/0x31/0x33 require it, without changing other vendors.
+
+The donor reports hardware validation on Back-UPS BX2200MI (reported measurements,
+battery transition and beeper enable/disable). The BX has no output voltage/frequency
+or panel test. This port validates the real parser/protocol with fake descriptors and a
+generated simulation descriptor; **no hardware testing was performed here**.
+
+For diagnostics, use `ups_hid.apc_hid: DEBUG` for mapped values or `VERBOSE` for all
+paths. Review and redact identifying device strings before sharing logs.
 
 ### Eaton UPS Notes
 
@@ -230,6 +270,12 @@ ups_hid:
 logger:
   level: DEBUG                   # See simulation data changes
 ```
+
+Simulation emulates an APC Back-UPS ES with a generated descriptor and matching Feature
+reports, not hard-coded protocol assumptions. Mains fails for the last 30 seconds of every
+5 minutes. Beeper/battery/panel controls update reports, while unsupported requests fail.
+The existing manufacturer/model/serial/firmware fixture strings and public sensor units
+are retained; missing output voltage and frequency stay unknown.
 
 ## Troubleshooting
 
