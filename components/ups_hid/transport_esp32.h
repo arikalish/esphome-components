@@ -92,9 +92,10 @@ private:
     esp_err_t find_endpoints();
     
     void set_last_error(const std::string& error);
+    // data_len is the buffer capacity on entry and received length for IN transfers.
     esp_err_t submit_control_transfer(uint8_t bmRequestType, uint8_t bRequest,
                                     uint16_t wValue, uint16_t wIndex,
-                                    uint8_t* data, size_t data_len,
+                                    uint8_t* data, size_t* data_len,
                                     uint32_t timeout_ms);
 };
 
