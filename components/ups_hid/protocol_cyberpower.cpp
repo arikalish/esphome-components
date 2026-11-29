@@ -332,14 +332,17 @@ void CyberPowerProtocol::parse_battery_voltage_report(const HidReport &report, U
     return;
   }
 
-  // NUT debug shows: Report 0x0a, Offset 0, Size 8, Value: 24
-  // Current raw value: 0xF0 (240) should become 24V
-  // So scaling factor is 24/240 = 0.1 (divide by 10)
-  uint8_t voltage_raw = report.data[1];
+  // Value is in decivolts. Models like the CP1500AVRLCD3 report a 16-bit
+  // little-endian value: a fully charged 24V pack reads 272 (27.2V), which
+  // does not fit in one byte. Shorter reports fall back to a single byte.
+  uint16_t voltage_raw = report.data[1];
+  if (report.data.size() >= 3) {
+    voltage_raw |= static_cast<uint16_t>(report.data[2]) << 8;
+  }
   data.battery.voltage = static_cast<float>(voltage_raw) / battery::VOLTAGE_SCALE_FACTOR; // Scale by 0.1
-  
-  ESP_LOGD(CP_TAG, "Battery voltage: %.1fV (raw: 0x%02X = %d)", 
-           data.battery.voltage, voltage_raw, voltage_raw);
+
+  ESP_LOGD(CP_TAG, "Battery voltage: %.1fV (raw: %u)",
+           data.battery.voltage, static_cast<unsigned>(voltage_raw));
 }
 
 void CyberPowerProtocol::parse_present_status_report(const HidReport &report, UpsData &data) {
@@ -470,12 +473,16 @@ void CyberPowerProtocol::parse_battery_voltage_nominal_report(const HidReport &r
   }
 
   // NUT debug shows: Report 0x09, Value: 24 (ConfigVoltage)
-  // Some CyberPower models report in decivolts (240 = 24.0V)
-  uint8_t voltage_raw = report.data[1];
+  // Reported in decivolts (240 = 24.0V); 16-bit little-endian like the
+  // battery voltage report, so 48V units (480 decivolts) parse correctly.
+  uint16_t voltage_raw = report.data[1];
+  if (report.data.size() >= 3) {
+    voltage_raw |= static_cast<uint16_t>(report.data[2]) << 8;
+  }
   data.battery.voltage_nominal = static_cast<float>(voltage_raw) / battery::VOLTAGE_SCALE_FACTOR;
-  
-  ESP_LOGD(CP_TAG, "Battery voltage nominal: %.0fV (raw: 0x%02X = %d)", 
-           data.battery.voltage_nominal, voltage_raw, voltage_raw);
+
+  ESP_LOGD(CP_TAG, "Battery voltage nominal: %.0fV (raw: %u)",
+           data.battery.voltage_nominal, static_cast<unsigned>(voltage_raw));
 }
 
 void CyberPowerProtocol::parse_beeper_status_report(const HidReport &report, UpsData &data) {
