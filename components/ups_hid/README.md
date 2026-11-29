@@ -118,6 +118,29 @@ ups_hid:
 
 **Number Platform**: Delay configuration (`shutdown`, `start`, `reboot`)
 
+**Switch Platform**: `beeper` saves the desired enabled/disabled setting in flash and
+reapplies it when a successful poll reports the opposite, including after reconnects.
+The default `RESTORE_DEFAULT_ON` restores the saved setting or starts enabled.
+`DISABLED` adopts the first known, non-muted UPS setting at startup instead of restoring
+from flash. Unknown and muted readbacks are left alone.
+
+```yaml
+switch:
+  - platform: ups_hid
+    ups_hid_id: ups_monitor
+    type: beeper
+    name: "UPS Beeper"
+    # restore_mode: RESTORE_DEFAULT_ON
+```
+
+The switch shows the **desired** state, not proof that the UPS applied it. Failed or
+disconnected writes retain that setting and log that it was not applied; successful
+commands await readback confirmation. Beeper enable/disable buttons and NUT commands
+also update the desired setting, so polling does not undo them. NUT commands still
+report failure if the immediate write fails. Without a beeper switch, behavior is
+unchanged. Support depends on the existing protocol's beeper writes and readback;
+this does not add protocols or new device support.
+
 > **📦 Complete configuration examples with all platforms are available in [`configs/README.md`](../../configs/README.md)**
 
 ## Advanced Configuration

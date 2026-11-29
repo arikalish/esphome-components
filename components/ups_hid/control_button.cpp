@@ -22,6 +22,18 @@ void UpsHidButton::press_action() {
     return;
   }
 
+#ifdef USE_SWITCH
+  if (parent_->has_beeper_switch() && button_type_ == BUTTON_TYPE_BEEPER &&
+      (beeper_action_ == beeper::ACTION_ENABLE || beeper_action_ == beeper::ACTION_DISABLE)) {
+    const bool success = beeper_action_ == beeper::ACTION_ENABLE ? parent_->beeper_enable() : parent_->beeper_disable();
+    if (success) {
+      ESP_LOGI(BUTTON_TAG, "Beeper command accepted; desired switch setting updated");
+    } else {
+      ESP_LOGW(BUTTON_TAG, "Desired switch setting updated, but beeper command was not applied");
+    }
+    return;
+  }
+#endif
   if (!parent_->is_connected()) {
     if (button_type_ == BUTTON_TYPE_BEEPER) {
       ESP_LOGW(BUTTON_TAG, "UPS not connected, cannot execute beeper action: %s", beeper_action_.c_str());
@@ -51,9 +63,9 @@ void UpsHidButton::press_action() {
     ESP_LOGI(BUTTON_TAG, "Executing beeper action: %s", beeper_action_.c_str());
     
     if (beeper_action_ == beeper::ACTION_ENABLE) {
-      success = active_protocol->beeper_enable();
+      success = parent_->beeper_enable();
     } else if (beeper_action_ == beeper::ACTION_DISABLE) {
-      success = active_protocol->beeper_disable();
+      success = parent_->beeper_disable();
     } else if (beeper_action_ == beeper::ACTION_MUTE) {
       success = active_protocol->beeper_mute();
     } else if (beeper_action_ == beeper::ACTION_TEST) {
