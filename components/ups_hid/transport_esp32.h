@@ -33,6 +33,7 @@ public:
     bool is_connected() const override;
     uint16_t get_vendor_id() const override;
     uint16_t get_product_id() const override;
+    uint32_t get_connection_id() const override { return connection_id_.load(); }
     
     esp_err_t hid_get_report(uint8_t report_type, uint8_t report_id, 
                            uint8_t* data, size_t* data_len, 
@@ -67,6 +68,7 @@ private:
     mutable std::mutex device_mutex_;
     std::atomic<bool> connected_{false};
     std::atomic<bool> initialized_{false};
+    std::atomic<uint32_t> connection_id_{0};
     
     // USB Host Library management
     TaskHandle_t usb_lib_task_handle_{nullptr};

@@ -42,6 +42,9 @@ public:
     virtual esp_err_t get_string_descriptor(uint8_t string_index, 
                                           std::string& result) = 0;
     
+    // Connection generation catches unplug/replug between polls; 0 if not tracked.
+    virtual uint32_t get_connection_id() const { return 0; }
+
     // Error information
     virtual std::string get_last_error() const = 0;
 };

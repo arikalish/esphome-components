@@ -35,10 +35,20 @@ void UpsHidComponent::setup() {
 void UpsHidComponent::update() {
   if (!transport_ || !transport_->is_connected()) {
     // Device not connected yet - normal during startup or after disconnection
+    if (active_protocol_) {
+      ESP_LOGW(TAG, log_messages::DEVICE_DISCONNECTED);
+      reset_protocol();
+    }
     ESP_LOGD(TAG, log_messages::WAITING_FOR_DEVICE);
     return;
   }
-  
+
+  // A reconnect between polls does not appear disconnected above.
+  if (active_protocol_ && transport_->get_connection_id() != protocol_connection_id_) {
+    ESP_LOGI(TAG, log_messages::DEVICE_RECONNECTED);
+    reset_protocol();
+  }
+
   // Check if protocol detection is needed
   if (!active_protocol_) {
     ESP_LOGI(TAG, log_messages::ATTEMPTING_DETECTION);
@@ -71,8 +81,7 @@ void UpsHidComponent::update() {
     
     if (consecutive_failures_ > max_consecutive_failures_) {
       ESP_LOGW(TAG, log_messages::RESETTING_PROTOCOL);
-      active_protocol_.reset();  // Force protocol re-detection on next update
-      consecutive_failures_ = 0;
+      reset_protocol();  // Force protocol re-detection on next update
     }
   }
 }
@@ -188,6 +197,8 @@ bool UpsHidComponent::detect_protocol() {
     return false;
   }
   
+  // Capture before detection to catch a reconnect during initialization.
+  uint32_t connection_id = transport_->get_connection_id();
   uint16_t vendor_id = transport_->get_vendor_id();
   
   if (protocol_selection_ == "auto") {
@@ -217,7 +228,8 @@ bool UpsHidComponent::detect_protocol() {
   
   ESP_LOGI(TAG, "Protocol initialized: %s", 
            active_protocol_->get_protocol_name().c_str());
-  
+  protocol_connection_id_ = connection_id;
+
   // Set the detected protocol in ups_data_ after successful detection
   {
     std::lock_guard<std::mutex> lock(data_mutex_);
@@ -225,6 +237,15 @@ bool UpsHidComponent::detect_protocol() {
   }
   
   return true;
+}
+
+void UpsHidComponent::reset_protocol() {
+  active_protocol_.reset();
+  consecutive_failures_ = 0;
+  set_fast_polling_mode(false);
+
+  std::lock_guard<std::mutex> lock(data_mutex_);
+  ups_data_.device.detected_protocol = DeviceInfo::PROTOCOL_UNKNOWN;
 }
 
 bool UpsHidComponent::read_ups_data() {
