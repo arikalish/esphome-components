@@ -186,6 +186,11 @@ UPS's HID report descriptor at startup and looks each value up by its usage path
 the paths and model quirks of NUT's `mge-hid` driver. A model works without code changes
 as long as it uses these paths.
 
+Descriptor-driven protocols use the shared `HidDataPoints` layer: each report is cached
+for one poll, fields are scaled to SI units, and supported Feature controls use
+read-modify-write to preserve neighboring fields. Successful writes invalidate the cache;
+missing, read-only, out-of-range or truncated controls fail rather than report success.
+
 - **Missing sensors are normal.** Offline models (Ellipse, 3S, Protection Station) do not
   measure input or output voltage; those sensors remain unknown. Online/on-battery and
   overload prefer the UPS's reported flags, with legacy inference only when unavailable.

@@ -46,6 +46,7 @@ constexpr int ESP_ERR_INVALID_STATE = 1;
 constexpr int ESP_ERR_NOT_SUPPORTED = 2;
 constexpr int ESP_ERR_INVALID_ARG = 3;
 constexpr int ESP_ERR_NOT_FOUND = 4;
+constexpr int ESP_ERR_INVALID_SIZE = 5;
 inline const char *esp_err_to_name(int) { return "host"; }
 """,
 }
@@ -99,6 +100,32 @@ class FakeTransport : public IUsbTransport {
     if (*length < 2) return ESP_ERR_INVALID_ARG;
     out[0] = id; out[1] = id == 3 ? 80 : flags; *length = 2;
     return ESP_OK;
+  }
+};
+"""
+
+DATA_POINT_FIXTURE = r"""
+#include "hid_data_points.h"
+class FeatureTransport : public FakeTransport {
+ public:
+  uint8_t state = 0xa9;
+  bool short_report = false, wrong_id = false, read_only = false;
+  int writes = 0;
+  esp_err_t get_hid_report_descriptor(uint8_t, std::vector<uint8_t> &out) override {
+    out = {0x05,0x84,0x09,4,0xa1,1,0x85,8,0x15,0,0x25,2,
+           0x75,3,0x95,1,0x09,0x59,0xb1,2,0x25,31,0x75,5,0x09,0x35,0xb1,2,0xc0};
+    if (read_only) { out[18] = 0x81; out[26] = 0x81; }
+    return ESP_OK;
+  }
+  esp_err_t hid_get_report(uint8_t, uint8_t id, uint8_t *out, size_t *length, uint32_t) override {
+    reads++;
+    if (id != 8 || *length < 2) return ESP_FAIL;
+    out[0] = wrong_id ? 9 : 8; out[1] = state; *length = short_report ? 1 : 2;
+    return ESP_OK;
+  }
+  esp_err_t hid_set_report(uint8_t type, uint8_t id, const uint8_t *out, size_t length, uint32_t) override {
+    assert(type == HID_REPORT_TYPE_FEATURE && id == 8 && length == 2 && out[0] == 8);
+    writes++; state = out[1]; return ESP_OK;
   }
 };
 """
@@ -169,6 +196,39 @@ assert(protocol.read_data(data));
 assert(data.power.on_battery_reported && !data.power.on_battery);
 assert(!data.power.overload && !data.battery.needs_replacement);
 """)
+
+    @unittest.skipUnless((COMPONENT / "hid_data_points.cpp").exists(), "shared layer required")
+    def test_shared_cache_read_modify_write_and_control_failures(self):
+        self.run_protocol(r"""
+HostComponent component;
+auto transport = std::make_unique<FeatureTransport>();
+auto *fake = transport.get();
+component.install(std::move(transport));
+const HidPathDefinition paths[] = {
+  {0,"beeper",2,{0x00840004,0x00840059}},
+  {1,"load",2,{0x00840004,0x00840035}}
+};
+HidDataPoints points(&component,"test",paths,2,2);
+assert(points.load(0) == ESP_OK);
+int64_t value;
+assert(points.read_raw(0,value) && value == 1);
+assert(points.read_raw(1,value) && value == 21 && fake->reads == 1);
+assert(points.write_value(0,2,"beeper") && fake->writes == 1 && fake->state == 0xaa);
+assert(points.read_raw(0,value) && value == 2 && fake->reads == 3);
+assert(!points.write_value(0,3,"unsupported value") && fake->writes == 1);
+assert(!points.has(250) && !points.write_value(250,1,"absent"));
+fake->short_report = true;
+assert(!points.write_value(0,1,"short") && fake->writes == 1);
+points.begin_poll();
+assert(!points.read_raw(0,value));
+fake->short_report = false; fake->wrong_id = true;
+points.begin_poll();
+assert(!points.read_raw(0,value));
+assert(!points.write_value(0,1,"wrong ID") && fake->writes == 1);
+fake->wrong_id = false; fake->read_only = true;
+assert(points.load(0) == ESP_OK);
+assert(!points.write_value(0,1,"read only") && fake->writes == 1);
+""", extra_includes=DATA_POINT_FIXTURE)
 
 
 if __name__ == "__main__":
