@@ -12,6 +12,16 @@ The `nut_server` component exposes UPS data from the `ups_hid` component via the
 - **Thread-safe Design**: Proper mutex protection for concurrent client access
 - **Non-blocking I/O**: Efficient event-driven architecture using FreeRTOS tasks
 
+TCP requests may be split across packets or pipelined. Each request must end in
+LF (CRLF is accepted), with at most 256 payload bytes. Oversized requests or NUL
+bytes disconnect the client without attempting to resynchronize. Responses are
+queued in order and retried after short writes or socket backpressure. A client
+with more than 8192 unsent response bytes is disconnected rather than truncating
+replies. Each server-task visit receives at most 256 bytes and sends at most 2048
+bytes in eight send attempts; LOGOUT closes after its queued goodbye is sent.
+Normal idle timeouts still apply while waiting for input or writable sockets.
+Connections exceeding `max_clients` are closed immediately, without a queued reply.
+
 ## Configuration
 
 ### Basic Configuration

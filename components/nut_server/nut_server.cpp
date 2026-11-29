@@ -192,12 +192,17 @@ void NutServerComponent::accept_clients() {
   
   // Set client socket to non-blocking
   int flags = fcntl(client_socket, F_GETFL, 0);
-  fcntl(client_socket, F_SETFL, flags | O_NONBLOCK);
+  if (flags < 0 || fcntl(client_socket, F_SETFL, flags | O_NONBLOCK) < 0) {
+    ESP_LOGW(TAG, "Cannot make client socket non-blocking: %d", errno);
+    close(client_socket);
+    return;
+  }
   
   // Find available client slot
   std::lock_guard<std::mutex> lock(clients_mutex_);
   for (auto &client : clients_) {
     if (!client.is_active()) {
+      client.reset();
       client.socket_fd = client_socket;
       client.state = ClientState::CONNECTED;
       uint32_t now = millis();
@@ -215,37 +220,52 @@ void NutServerComponent::accept_clients() {
   
   // No available slots
   ESP_LOGW(TAG, "Maximum clients reached, rejecting connection");
-  const char *msg = "ERR MAX-CLIENTS Maximum number of clients reached\n";
-  send(client_socket, msg, strlen(msg), 0);
   close(client_socket);
 #endif
 }
 
 void NutServerComponent::handle_client(NutClient &client) {
 #ifdef USE_ESP32
-  char buffer[MAX_COMMAND_LENGTH];
-  int bytes_received = recv(client.socket_fd, buffer, sizeof(buffer) - 1, 0);
+  size_t bytes_left = CLIENT_TX_BUDGET;
+  size_t calls_left = CLIENT_SEND_CALL_BUDGET;
+  flush_response(client, bytes_left, calls_left);
+  if (!client.is_active() || client.close_after_write) {
+    return;
+  }
+
+  // One bounded receive per visit also bounds the number of dispatched commands.
+  char buffer[CLIENT_RX_BUDGET];
+  int bytes_received = recv(client.socket_fd, buffer, sizeof(buffer), 0);
   
   if (bytes_received > 0) {
-    buffer[bytes_received] = '\0';
-    
-    // Remove trailing newline
-    char *newline = strchr(buffer, '\n');
-    if (newline) *newline = '\0';
-    newline = strchr(buffer, '\r');
-    if (newline) *newline = '\0';
-    
     client.last_activity = millis();
-    
-    ESP_LOGV(TAG, "Received command: %s", buffer);
-    process_command(client, std::string(buffer));
-    
+    for (int i = 0; i < bytes_received && client.is_active() && !client.close_after_write; ++i) {
+      char ch = buffer[i];
+      if (ch == '\n') {
+        if (!client.rx_buffer.empty() && client.rx_buffer.back() == '\r') {
+          client.rx_buffer.pop_back();
+        }
+        std::string command;
+        command.swap(client.rx_buffer);
+        // Logging is centralized in process_command() to redact credentials.
+        process_command(client, command);
+      } else {
+        // Allow a trailing CR beyond the payload limit only for CRLF framing.
+        if (ch == '\0' || client.rx_buffer.size() > MAX_COMMAND_LENGTH ||
+            (client.rx_buffer.size() == MAX_COMMAND_LENGTH && ch != '\r')) {
+          ESP_LOGW(TAG, "Invalid or oversized command from %s; disconnecting", client.remote_ip.c_str());
+          disconnect_client(client);
+          return;
+        }
+        client.rx_buffer.push_back(ch);
+      }
+    }
   } else if (bytes_received == 0) {
     // Client disconnected
     ESP_LOGD(TAG, "Client disconnected");
     disconnect_client(client);
   } else {
-    if (errno != EWOULDBLOCK && errno != EAGAIN) {
+    if (errno != EWOULDBLOCK && errno != EAGAIN && errno != EINTR) {
       if (errno == ECONNRESET || errno == EPIPE) {
         // Client abruptly disconnected - this is normal, log at debug level
         ESP_LOGD(TAG, "Client connection reset (error %d)", errno);
@@ -253,6 +273,44 @@ void NutServerComponent::handle_client(NutClient &client) {
         // Other errors are more concerning
         ESP_LOGW(TAG, "Receive error: %d", errno);
       }
+      disconnect_client(client);
+    }
+  }
+  flush_response(client, bytes_left, calls_left);
+#endif
+}
+
+void NutServerComponent::flush_response(NutClient &client, size_t &bytes_left, size_t &calls_left) {
+#ifdef USE_ESP32
+  while (client.is_active() && client.tx_offset < client.tx_buffer.size() && bytes_left > 0 && calls_left > 0) {
+    size_t count = std::min(bytes_left, client.tx_buffer.size() - client.tx_offset);
+    --calls_left;
+    int sent = send(client.socket_fd, client.tx_buffer.data() + client.tx_offset, count, 0);
+    if (sent < 0) {
+      if (errno == EAGAIN || errno == EWOULDBLOCK) {
+        bytes_left = 0;  // Retry on the next task visit, not again in this one.
+        return;
+      }
+      if (errno == EINTR) {
+        continue;
+      }
+      ESP_LOGW(TAG, "Send error: %d; disconnecting", errno);
+      disconnect_client(client);
+      return;
+    }
+    if (sent == 0) {
+      ESP_LOGW(TAG, "Send made no progress; disconnecting");
+      disconnect_client(client);
+      return;
+    }
+    client.tx_offset += sent;
+    bytes_left -= sent;
+    client.last_activity = millis();
+  }
+  if (client.is_active() && client.tx_offset == client.tx_buffer.size()) {
+    client.tx_buffer.clear();
+    client.tx_offset = 0;
+    if (client.close_after_write) {
       disconnect_client(client);
     }
   }
@@ -443,9 +501,9 @@ void NutServerComponent::handle_login(NutClient &client, const std::string &args
 }
 
 void NutServerComponent::handle_logout(NutClient &client) {
-  send_response(client, "OK Goodbye\n");
-  // Close the connection after sending the goodbye message
-  disconnect_client(client);
+  if (send_response(client, "OK Goodbye\n")) {
+    client.close_after_write = true;
+  }
 }
 
 void NutServerComponent::handle_list_ups(NutClient &client) {
@@ -728,16 +786,21 @@ void NutServerComponent::handle_legacy_list_vars(NutClient &client, const std::s
 
 bool NutServerComponent::send_response(NutClient &client, const std::string &response) {
 #ifdef USE_ESP32
-  int bytes_sent = send(client.socket_fd, response.c_str(), response.length(), 0);
-  if (bytes_sent < 0) {
-    if (errno == ECONNRESET || errno == EPIPE || errno == ENOTCONN) {
-      ESP_LOGD(TAG, "Client connection reset (error %d)", errno);
-    } else {
-      ESP_LOGW(TAG, "Send error: %d", errno);
-    }
+  if (!client.is_active() || client.close_after_write) {
     return false;
   }
-  return bytes_sent == (int)response.length();
+  size_t pending = client.tx_buffer.size() - client.tx_offset;
+  if (response.size() > MAX_PENDING_RESPONSE_LENGTH - pending) {
+    ESP_LOGW(TAG, "Response queue overflow for %s; disconnecting", client.remote_ip.c_str());
+    disconnect_client(client);
+    return false;
+  }
+  if (client.tx_offset > 0) {
+    client.tx_buffer.erase(0, client.tx_offset);
+    client.tx_offset = 0;
+  }
+  client.tx_buffer.append(response);
+  return true;
 #else
   return false;
 #endif
