@@ -931,7 +931,8 @@ std::vector<std::string> NutServerComponent::split_args(const std::string &args)
     // Handle quoted strings
     if (token.front() == '"') {
       std::string quoted = token.substr(1);
-      if (quoted.back() != '"') {
+      // An opening quote alone leaves quoted empty.
+      if (quoted.empty() || quoted.back() != '"') {
         std::string rest;
         std::getline(iss, rest, '"');
         quoted += rest;
