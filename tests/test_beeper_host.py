@@ -27,7 +27,7 @@ def method(source, signature):
 
 
 STUBS = {
-    "esp_err.h": "#pragma once\nusing esp_err_t = int;\n",
+    "esp_err.h": "#pragma once\nusing esp_err_t = int;\n#define ESP_ERR_NOT_SUPPORTED 0x106\n",
     "esphome/core/defines.h": "#pragma once\n",
     "esphome/core/helpers.h": "#pragma once\n#include <cmath>\n",
     "esphome/core/component.h": r"""
