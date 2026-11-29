@@ -64,7 +64,6 @@ sensor:
     id: load_percentage
     type: load_percent
     unit_of_measurement: "%"
-    device_class: power_factor
     state_class: measurement
     accuracy_decimals: 0
     web_server:
@@ -137,7 +136,7 @@ binary_sensor:
     name: "Battery Charging"
     id: battery_charging
     type: charging
-    device_class: battery
+    device_class: battery_charging
     web_server:
       sorting_group_id: ups_battery_monitoring
       sorting_weight: 30
@@ -148,7 +147,7 @@ binary_sensor:
     name: "Overload Warning"
     id: overload_warning
     type: overload
-    device_class: power
+    device_class: problem
     web_server:
       sorting_group_id: ups_power_status
       sorting_weight: 40
