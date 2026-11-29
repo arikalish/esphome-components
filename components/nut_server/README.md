@@ -32,8 +32,36 @@ nut_server:
   ups_name: "office_ups"        # Optional: UPS name in NUT (default: ups_hid ID)
   username: "nutuser"           # Optional: Username for authentication
   password: "secretpass"        # Optional: Password (empty = no auth)
+  allow_anonymous_read: false   # Optional: Read-only queries without login (default: false)
   max_clients: 4                # Optional: Max simultaneous clients (1-10, default: 4)
 ```
+
+### Anonymous Monitoring with Authenticated Control
+
+Set `allow_anonymous_read: true` **and configure a nonempty password** to let
+monitoring clients query data without credentials while retaining existing
+authorization for control:
+
+```yaml
+nut_server:
+  ups_hid_id: my_ups
+  username: "monitor"
+  password: !secret nut_password
+  allow_anonymous_read: true
+```
+
+The default is `false`: with a password configured, data queries still require
+login unless explicitly enabled. The anonymous allowlist is exactly `GET VAR`
+and `LIST UPS`, `LIST VAR`, `LIST CMD`, `LIST CLIENTS`, `LIST RW`, `LIST ENUM`,
+and `LIST RANGE`. `LIST RW` only describes writable variables; it does not write
+them. `LIST CLIENTS` exposes connected-client information. These queries do not
+authenticate the client. `SET VAR`, `INSTCMD`, `FSD`, unknown/future commands, and
+the legacy bare UPS-name query remain behind the existing authorization gate.
+Protocol discovery and login/logout commands retain their existing public access.
+
+**An empty password still disables authentication for both reads and controls**,
+regardless of this option; it does not create a read-only server. NUT traffic is
+unencrypted (STARTTLS is unsupported), so restrict access to a trusted network.
 
 ### Complete Example with UPS HID
 
@@ -83,7 +111,8 @@ wifi:
 | `LIST ENUM <ups> <var>` | List enum values for variable | Yes* |
 | `LIST RANGE <ups> <var>` | List range for variable | Yes* |
 
-*Authentication required only if password is configured
+*Query authentication is required when a password is configured and
+`allow_anonymous_read` is `false`.
 
 ### Control Commands
 
@@ -92,6 +121,11 @@ wifi:
 | `LOGIN <user> <pass>` | Authenticate client | No |
 | `LOGOUT` | End authenticated session | No |
 | `INSTCMD <ups> <cmd>` | Execute instant command | Yes* |
+| `SET VAR <ups> <var> <value>` | Set a variable (currently unsupported) | Yes* |
+| `FSD <ups>` | Request forced shutdown (acknowledged only; no shutdown action) | Yes* |
+
+*Control authorization is unchanged: authentication is required whenever a
+password is configured, even with `allow_anonymous_read: true`.
 
 ### Supported Instant Commands
 

@@ -7,6 +7,7 @@
 #include <sstream>
 #include <iomanip>
 #include <cstring>
+#include <cctype>
 
 #ifdef USE_ESP32
 #include "lwip/err.h"
@@ -62,6 +63,7 @@ void NutServerComponent::dump_config() {
   ESP_LOGCONFIG(TAG, "  UPS Name: %s", get_ups_name().c_str());
   ESP_LOGCONFIG(TAG, "  Username: %s", username_.c_str());
   ESP_LOGCONFIG(TAG, "  Authentication: %s", password_.empty() ? "Disabled" : "Enabled");
+  ESP_LOGCONFIG(TAG, "  Anonymous read: %s", allow_anonymous_read_ ? "Enabled" : "Disabled");
   
   if (ups_hid_) {
     ESP_LOGCONFIG(TAG, "  UPS HID Component: Connected");
@@ -325,11 +327,12 @@ void NutServerComponent::process_command(NutClient &client, const std::string &c
   } else if (cmd == "UPSDVER") {
     handle_upsdver(client);
   }
-  // Commands requiring authentication
-  else if (!password_.empty() && !client.is_authenticated()) {
+  // Anonymous reads never authenticate a client or authorize control commands.
+  else if (!password_.empty() && !client.is_authenticated() &&
+           !(allow_anonymous_read_ && is_readonly_command(cmd, args))) {
     send_error(client, "ACCESS-DENIED");
   } else {
-    // Authenticated commands
+    // Authorized commands (including explicitly allowed anonymous queries)
     if (cmd == "LIST") {
       // Parse LIST subcommand
       size_t sub_pos = args.find(' ');
@@ -400,6 +403,21 @@ void NutServerComponent::process_command(NutClient &client, const std::string &c
       send_error(client, "UNKNOWN-COMMAND");
     }
   }
+}
+
+bool NutServerComponent::is_readonly_command(const std::string &cmd, const std::string &args) const {
+  std::string subcmd = args.substr(0, args.find(' '));
+  std::transform(subcmd.begin(), subcmd.end(), subcmd.begin(),
+                 [](unsigned char ch) { return std::toupper(ch); });
+  if (cmd == "GET") {
+    return subcmd == "VAR";
+  }
+  if (cmd == "LIST") {
+    return subcmd == "UPS" || subcmd == "VAR" || subcmd == "CMD" || subcmd == "CLIENTS" ||
+           subcmd == "RW" || subcmd == "ENUM" || subcmd == "RANGE";
+  }
+  // Do not admit unknown/future commands or the ambiguous legacy UPS-name path.
+  return false;
 }
 
 void NutServerComponent::handle_login(NutClient &client, const std::string &args) {
